@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ave del paraíso</title>
+<meta name="claude:search" content="Animación en vivo de línea fina sobre negro, hecha con caracteres diminutos. Una flor ave del paraíso nace de la tierra, crece y se abre; entonces suben fuegos artificiales que al explotar escriben te amo en el cielo. Arte ASCII, tarjeta animada de amor.">
+<style>
+:root{color-scheme:dark;--bg:#020203;--paper:#08080c;--ink:#f6e6bf}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font:700 18px/1.45 "Courier New",ui-monospace,Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#code{position:fixed;left:0;right:0;top:69%;bottom:0;background:#08090d;border-top:1px solid #23252f;overflow:hidden;display:flex;flex-direction:column}
+#bar{flex:none;height:44px;display:flex;align-items:center;gap:6px;padding:0 16px;color:#a9adc2;font:500 13px ui-monospace,Menlo,Consolas,monospace}
+#bar i{width:7px;height:7px;border-radius:50%;background:#ff5f57}#bar i+i{background:#febc2e}#bar i+i+i{background:#28c840}#bar span{margin-left:6px}
+#src{flex:1;min-height:0;padding:2px 16px 14px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;font:400 13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b9bdd2}
+#src div{white-space:pre}#src div:last-child{background:#1c1710;box-shadow:-16px 0 #1c1710,16px 0 #1c1710}#src b{font-weight:400;color:#e8a34c}#src em{font-style:normal;color:#8fb8ff}#src u{text-decoration:none;color:#ffd479}#src s{text-decoration:none;color:#444859}
+#hud{position:fixed;left:16px;right:16px;top:14px;display:flex;justify-content:space-between;color:#6e7288;font:400 13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+#hud b{color:#e6e8f4;font-weight:600}
+button{margin-left:auto;min-height:44px;padding:0 0 0 20px;border:0;background:none;color:#ffd479;font:inherit;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .6s}
+button.on{opacity:1;pointer-events:auto}
+button:focus-visible{outline:3px solid #6fd3ff;outline-offset:3px}
+</style></head><body>
+<canvas id="c" role="img" aria-label="Una flor ave del paraíso nace de la tierra y se abre; los fuegos artificiales escriben te amo en el cielo"></canvas>
+<div id="hud" aria-hidden="true"><div><b>ave del paraíso</b><br><span id="info"></span></div><span id="clock"></span></div>
+<div id="code"><div id="bar"><i></i><i></i><i></i><span>flor.js</span><button id="again">ver otra vez</button></div><div id="src" aria-hidden="true"></div></div>
+<script>
+{
+// ====== LO QUE ESCRIBEN LOS FUEGOS ARTIFICIALES ======
+const PALABRAS = ["TE", "AMO"];
+// =====================================================
+
+// Lo que se escribe en el panel de abajo
+const CODE = `const semilla = new AveDelParaiso();
+
+function jardin(t) {
+  tierra.abrir(semilla);
+  raices.crecer(t);
+  hojas.forEach(h => h.crecer(t));
+  tallo.subir(t);
+  if (tallo.listo) {
+    flor.petalos.abrir("naranja");
+    flor.lengua.abrir("azul");
+  }
+  if (flor.abierta) {
+    cohetes.subir();
+    cielo.escribir("TE AMO");
+  }
+}`;
+
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
+const layer = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d', {willReadFrequently: true})]; };
+const [backC, back] = layer(), [frontC, front] = layer(), [manC, man] = layer(), [glowC, glow] = layer();
+let q = back;
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const mix = (a, b, k) => a + (b - a) * k;
+const hash = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+const TAU = Math.PI * 2;
+
+// Momentos de la historia, en segundos
+const BLOOM = 11, BOOM = 12.6, CICLO = 10.5;
+
+// Las capas se dibujan en lienzos diminutos: un pixel = un carácter
+const CH = " .':-=+*o#%@", LV = CH.length;
+let W, H, S, F, P, dpr, gw, gh, cols, rows, glyph, ground, shore, noise, sky, out, px32, gimg;
+function size() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 3, Math.sqrt(2.5e6 / (W * H)));
+  gw = Math.max(3, Math.round(clamp(W / 340, 1.95, 3.2) * dpr)); gh = Math.round(gw * 1.6);
+  cols = Math.ceil(W * dpr / gw); rows = Math.ceil(H * dpr / gh);
+  cv.width = cols * gw; cv.height = rows * gh; cv.style.width = cols * gw / dpr + 'px'; cv.style.height = rows * gh / dpr + 'px';
+  for (const c of [backC, frontC, manC]) { c.width = cols; c.height = rows; }
+  glowC.width = Math.ceil(cols / 5); glowC.height = Math.ceil(rows / 3);
+  S = Math.min(W / 262, H / 420); F = Math.min(W / 112, H / 178); P = Math.min(W / 310, H / 640); ground = shore = Math.round(H * .605 * dpr / gh) * gh / dpr;
+  noise = Float32Array.from({length: cols * rows}, (_, i) => (hash(i) - .5) * .1);
+  sky = new Float32Array(cols * rows * 3);
+  out = g.createImageData(cv.width, cv.height); px32 = new Uint32Array(out.data.buffer);
+  gimg = glow.createImageData(glowC.width, glowC.height);
+  words();
+  // máscara de cada letra, para pintarla pixel por pixel
+  const a = document.createElement('canvas'); a.width = gw * LV; a.height = gh; const x = a.getContext('2d');
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `bold ${gh * 1.05}px Menlo,Consolas,"DejaVu Sans Mono",monospace`;
+  for (let i = 1; i < LV; i++) { x.save(); x.beginPath(); x.rect(i * gw, 0, gw, gh); x.clip(); x.fillText(CH[i], (i + .5) * gw, gh * .52); x.restore(); }
+  const d = x.getImageData(0, 0, a.width, gh).data;
+  glyph = Array.from({length: LV}, (_, i) => { const m = new Float32Array(gw * gh); for (let j = 0; j < gh; j++) for (let k = 0; k < gw; k++) m[j * gw + k] = Math.min(1, d[(j * a.width + i * gw + k) * 4 + 3] / 255 * 1.25); return m; });
+}
+const poly = (c, ...p) => { q.fillStyle = c; q.beginPath(); p.forEach(([x, y], i) => i ? q.lineTo(x, y) : q.moveTo(x, y)); q.closePath(); q.fill(); };
+const line = (c, w, ...p) => { q.strokeStyle = c; q.lineWidth = w; q.lineCap = q.lineJoin = 'round'; q.beginPath(); p.forEach(([x, y], i) => i ? q.lineTo(x, y) : q.moveTo(x, y)); q.stroke(); };
+const disc = (c, x, y, r) => { q.fillStyle = c; q.beginPath(); q.arc(x, y, r, 0, TAU); q.fill(); };
+const n1 = (x, s) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return mix(hash(i + s), hash(i + 1 + s), u); };
+const rgb = (c, k = 1, a = 1) => `rgba(${c.map(v => Math.min(255, v * k) | 0)},${a})`;
+const grad = (x0, y0, x1, y1, ...st) => { const l = q.createLinearGradient(x0, y0, x1, y1); st.forEach(([p, c]) => l.addColorStop(p, c)); return l; };
+const halo = (x, y, r, c, a) => { const l = q.createRadialGradient(x, y, 0, x, y, r); l.addColorStop(0, rgb(c, 1, a)); l.addColorStop(.35, rgb(c, 1, a * .35)); l.addColorStop(1, rgb(c, 1, 0)); q.fillStyle = l; q.fillRect(x - r, y - r, r * 2, r * 2); };
+// Tubo con volumen: sombra, tono y brillo del lado de la luz
+const tube = (c, w, ...p) => { const o = d => p.map(([x, y]) => [x + w * d, y - w * d]); line(rgb(c, .42), w, ...p); line(rgb(c, .9), w * .66, ...o(.1)); line(rgb(c, 1.65), w * .24, ...o(.2)); };
+const start = c => { q = c; q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, cols, rows); q.setTransform(dpr / gw, 0, 0, dpr / gh, 0, 0); };
+
+// ---- Luz: suma brillo en una celda del cielo ----
+function spark(x, y, c, k) {
+  const i = x * dpr / gw | 0, j = y * dpr / gh | 0; if (x < 0 || y < 0 || i >= cols || j >= rows) return;
+  const n = (j * cols + i) * 3; sky[n] += c[0] * k; sky[n+1] += c[1] * k; sky[n+2] += c[2] * k;
+}
+const GOLD = [1, .7, .3], WHITE = [1, .95, .85], COLORS = [[1, .25, .38], [.3, .7, 1], [.72, .4, 1], [.3, 1, .6], [1, .62, .2], [1, .45, .8]];
+function rocket(x, y, k) {
+  const p = 1 - (1 - k) ** 2;
+  for (let i = 0; i < 26; i++) { const yy = mix(shore, y, p) + i * F * .55; if (yy < shore) spark(x + Math.sin(i + k * 40) * i * .05, yy, i < 5 ? WHITE : GOLD, 1.5 * (1 - i / 26)); }
+}
+// Una explosión: puntos sobre una esfera que se frenan y caen, cada uno con su estela
+function burst(x, y, R, a, life, c, num, tail, drop, id) {
+  if (a < 0 || a > life) return;
+  if (a < .16) for (let i = 0; i < 160; i++) spark(x + (hash(i) - .5) * R * .2, y + (hash(i + 7) - .5) * R * .2, WHITE, 1.2);
+  const f = 1 - a / life, hot = clamp(1 - a * 1.1);
+  for (let i = 0; i < num; i++) {
+    const u = 1 - 2 * (i + .5) / num, w = i * 2.39996 + id, r = Math.sqrt(1 - u * u), sp = .86 + .2 * hash(i + id);
+    const lf = f * (.7 + .6 * hash(i * 3 + id));
+    for (let k = 0; k < tail; k++) {
+      const b = a - k * .05; if (b < 0) break;
+      const e = (1 - Math.exp(-2.3 * b)) * R * sp, fade = (1 - k / tail) ** 1.4;
+      if (k > 1 && hash(i * 31 + k * 7 + Math.floor(t0f * 12)) > .5 + .4 * hot) continue;   // chispeo
+      const tw = k === 0 ? 1.5 : .75, m = tw * fade * clamp(lf * 2.2);
+      spark(x + r * Math.cos(w) * e, y + u * e + drop * b * b, [mix(c[0], 1, hot * .6), mix(c[1], .95, hot * .6), mix(c[2], .85, hot * .6)], m);
+    }
+  }
+}
+let t0f = 0;
+// Cada letra se convierte en puntos: ahí vuelan las chispas de su cohete
+let letters = [];
+function words() {
+  const rowsW = W < 640 ? PALABRAS : [PALABRAS.join(' ')], c = document.createElement('canvas'), x = c.getContext('2d', {willReadFrequently: true}), cw = gw / dpr, ch = gh / dpr;
+  const top = 68, room = ground - 178 * P - top, font = z => `800 ${z}px "Arial Rounded MT Bold","Trebuchet MS",Arial,sans-serif`;
+  let z = room / rowsW.length / .86; x.font = font(100); const wide = Math.max(...rowsW.map(r => x.measureText(r).width)) / 100; z = Math.min(z, W * .86 / wide, 190);
+  letters = []; const y0 = top + (room - z * .86 * rowsW.length) / 2;
+  rowsW.forEach((row, n) => {
+    x.font = font(z); let px = (W - x.measureText(row).width) / 2;
+    for (const l of row) {
+      const w = x.measureText(l).width; if (l !== ' ') {
+        c.width = Math.ceil(w) + 2; c.height = Math.ceil(z); x.font = font(z); x.fillStyle = '#fff'; x.textBaseline = 'alphabetic'; x.fillText(l, 1, z * .78);
+        const d = x.getImageData(0, 0, c.width, c.height).data, p = [], ty = y0 + n * z * .86;
+        for (let b = 0; b < c.height; b += ch) for (let a = (Math.round(b / ch) % 2) * cw; a < c.width; a += cw * 2) if (d[((b | 0) * c.width + (a | 0)) * 4 + 3] > 120) p.push([px + a, ty + b]);
+        letters.push({p, x: px + w / 2, y: ty + z * .43, r: z * .42, c: letters.length % 2 ? [1, .42, .5] : [1, .74, .32]});
+      }
+      px += w;
+    }
+  });
+}
+function write(l, a, k) {                                // a = segundos desde que explotó esa letra
+  const HOLD = 5.2, END = 7.2; if (a < 0 || a > END) return;
+  burst(l.x, l.y, l.r * 1.5, a, 1.1, l.c, 90, 6, F * 5, k * 7);
+  const e = 1 - Math.exp(-3.4 * a), hot = clamp(1 - a * .9), f = Math.max(0, a - HOLD);
+  l.p.forEach(([x, y], i) => {
+    const h = hash(i * 1.37 + k * 31), late = Math.max(0, f - h * .5), fade = clamp(1 - late / 1.3), tw = .75 + .5 * Math.sin(t0f * (5 + h * 5) + i * 2.1);
+    const jx = (hash(i + k) - .5) * (1 - e) * l.r * 1.6, jy = (hash(i * 2 + k) - .5) * (1 - e) * l.r * 1.6;
+    const X = l.x + (x - l.x) * e + jx, Y = l.y + (y - l.y) * e + jy + F * 13 * late * late, m = fade * tw * (a < HOLD ? 2.1 : 1.6), c = [mix(l.c[0], 1, hot), mix(l.c[1], .95, hot), mix(l.c[2], .85, hot)];
+    spark(X, Y, h > .86 ? WHITE : c, m); if (late > 0) for (let q = 1; q < 6; q++) spark(X, Y - q * F * .8 * Math.min(1, late * 2), l.c, m * .35 * (1 - q / 6));
+  });
+}
+function fireworks(t) {
+  t0f = t; if (t < BLOOM) return;
+  const n = Math.floor((t - BOOM + 1.1) / CICLO);
+  for (let i = Math.max(0, n - 1); i <= n; i++) letters.forEach((l, k) => { const a = t - BOOM - i * CICLO - k * .16; if (a < 0 && a > -1.1) rocket(l.x, l.y, 1 + a / 1.1); write(l, a, k + i * 9); });
+  // entre una y otra: un sauce dorado
+  for (let i = Math.max(0, n - 1); i <= n; i++) { const a = t - BOOM - i * CICLO - 6.7, x = W * (.35 + .3 * hash(i)), y = H * .22; if (a < 0 && a > -1) rocket(x, y, 1 + a); burst(x, y, Math.min(W * .36, H * .18), a, 3.2, GOLD, 560, 20, H * .011, i + 40); }
+  // polen que sale de la flor al abrirse
+  const b = t - BLOOM; if (b < 3) for (let i = 0; i < 40; i++) { const v = b - hash(i) * .8; if (v > 0 && v < 2) spark(headX + (hash(i + 3) - .3) * 50 * P * v ** .6, headY - (hash(i + 5) * 46 * v) * P, [1, .7, .25], 1.6 * (1 - v / 2)); }
+}
+let headX = 0, headY = 0;
+// ---- Tierra, pasto y cerros ----
+const cel = () => gw / dpr;
+const outline = (c, ...p) => { poly('#000', ...p); line(c, cel() * .9, ...p); };
+function hill(t) {
+  const p = []; for (let x = -4; x <= W + 4; x += 3) { const u = x / P / 60; p.push([x, shore - P * 46 * (.25 + .75 * (.7 * n1(u, 3) + .3 * n1(u * 2.3, 10)))]); }
+  outline('rgb(44,50,82)', [-4, shore], ...p, [W + 4, shore]);
+}
+function soil(t) {
+  const kh = gh / dpr, k = cel(), g = ease((t - .5) / 5), bx = W / 2;
+  q.fillStyle = 'rgb(168,128,92)'; q.fillRect(0, ground, W, kh);
+  for (let i = 0; i < W * .55; i++) { const y = ground + 5 + hash(i * 2.3) ** 1.6 * H * .3; q.fillStyle = rgb([128, 88, 60], .5 + .6 * hash(i * 7)); q.fillRect(hash(i) * W, y, k * (hash(i * 3) > .8 ? 2 : 1), kh); }
+  for (let i = 0; i < W / P / 7; i++) { const x = i * 7 * P + hash(i) * 6 * P, h = P * (3 + 5 * hash(i + 4)); if (Math.abs(x - bx) < 14 * P) continue; for (const d of [-1.4, .6]) line('rgb(48,98,66)', k * .8, [x, ground], [x + d * P + Math.sin(t * 1.3 + i) * P * .5, ground - h]); }
+  // raíces
+  for (let i = 0; i < 7; i++) { const a = (i - 3) * .42 + (hash(i) - .5) * .2, L = P * (34 + 22 * hash(i + 2)) * clamp(g * 1.3 - i * .04), p = [[bx, ground + kh]]; for (let j = 1; j < 9; j++) { const u = j / 8; p.push([bx + Math.sin(a) * L * u * 1.4 + Math.sin(u * 7 + i * 2) * P * 2, ground + Math.cos(a) * L * u * .8 + kh]); } line('rgb(196,160,118)', k * (i % 2 ? .7 : 1), ...p); }
+  // semilla
+  const s = 1 - ease((t - 1.6) / 1.5); if (s > 0) { const p = .8 + .2 * Math.sin(t * 6); q.fillStyle = rgb([255, 196, 110], p, s); q.beginPath(); q.ellipse(bx, ground + 9 * P, 3.4 * P, 2.4 * P, 0, 0, TAU); q.fill(); }
+  const m = ease((t - .5) / 1.2); for (let i = 0; i < 16; i++) { const x = bx + (hash(i) - .5) * 26 * P; q.fillStyle = 'rgb(176,130,90)'; q.fillRect(x, ground - m * P * 4 * hash(i + 3) * (1 - Math.abs(x - bx) / 14 / P), k * 1.4, kh); }
+}
+// ---- Ave del paraíso ----
+const quad = (a, b, c, u) => { const v = 1 - u; return [v*v*a[0] + 2*v*u*b[0] + u*u*c[0], v*v*a[1] + 2*v*u*b[1] + u*u*c[1]]; };
+function leaf(tx, ty, bx, by, w, g, tone) {
+  if (g <= 0) return; const A = [0, 0], B = [bx * g, by * g], C = [tx * g, ty * g], open = ease(g * 1.7 - .55), u = cel() / P, st = [], L = [], Rr = [];
+  for (let i = 0; i <= 12; i++) st.push(quad(A, B, C, i / 12 * .5));
+  line(rgb([70, 150, 96], tone), Math.max(u * 1.3, 2.2 * g), ...st);
+  for (let i = 0; i <= 22; i++) { const v = i / 22, e = .46 + .54 * v, p = quad(A, B, C, e), n = quad(A, B, C, Math.min(1, e + .02)), m = quad(A, B, C, e - .02), d = Math.hypot(n[0] - m[0], n[1] - m[1]) || 1, h = w * (.12 + .88 * open) * g * Math.sin(Math.PI * v ** .8) ** .75, nx = -(n[1] - m[1]) / d, ny = (n[0] - m[0]) / d; L.push([p[0] + nx * h, p[1] + ny * h]); Rr.unshift([p[0] - nx * h, p[1] - ny * h]); }
+  poly(rgb([20, 66, 44], tone), ...L, ...Rr); line(rgb([84, 190, 118], tone), u * .95, ...L, ...Rr, L[0]);
+  const rib = []; for (let i = 0; i <= 12; i++) rib.push(quad(A, B, C, .46 + .52 * i / 12)); line(rgb([150, 226, 160], tone), u * .9, ...rib);
+  if (open > .5) for (let i = 3; i < 20; i += 3) { const p = quad(A, B, C, .46 + .54 * i / 22); for (const o of [L[Math.min(22, i + 1)], Rr[22 - Math.min(22, i + 1)]]) line(rgb([50, 124, 80], tone), u * .6, p, [mix(p[0], o[0], .85), mix(p[1], o[1], .85)]); }
+}
+function blade(a, len, w, fill, edge, g) {              // sépalo: lanza que se abre
+  if (g <= 0) return; const u = cel() / P; q.save(); q.rotate(a); const l = len * g, h = w * Math.min(1, g * 1.4);
+  const p = [[0, 0], [l * .18, -h * .8], [l * .42, -h], [l * .75, -h * .55], [l, 0], [l * .75, h * .4], [l * .42, h * .7], [l * .18, h * .5], [0, 0]];
+  poly(fill, ...p); line(edge, u, ...p); line(edge, u * .6, [l * .1, 0], [l * .85, 0]); q.restore();
+}
+function plant(t) {
+  const u = cel() / P, w = Math.sin(t * .9) * 1.2, at = (a, d) => ease((t - a) / d);
+  q.save(); q.translate(W / 2, ground); q.scale(P, P);
+  leaf(-62 + w, -86, -14, -74, 11, at(1.6, 4.2), .7); leaf(66 + w, -74, 20, -66, 11, at(2.2, 4.4), .7);
+  leaf(-30 + w * 1.2, -118, -18, -62, 12, at(1.1, 4.8), .85);
+  // tallo y pico
+  const g = at(3.6, 4), T = [13 + w * 1.4, -112], B = [-5, -60], st = []; if (g > 0) { for (let i = 0; i <= 20; i++) st.push(quad([0, 0], B, T, i / 20 * g)); line('rgb(60,140,84)', 4, ...st); line('rgb(130,216,140)', u * 1.1, ...st.map(([x, y]) => [x + 1, y])); }
+  const hd = st[st.length - 1] || [0, 0], sp = at(6.6, 1.7), or = t - 8.2;
+  headX = W / 2 + (hd[0] + 8) * P; headY = ground + (hd[1] - 8) * P;
+  if (g > .3) {
+    q.save(); q.translate(hd[0], hd[1]); q.scale(.6 + .5 * sp, .6 + .5 * sp); q.rotate(mix(-1.35, -.2, sp)); const m = clamp((g - .3) * 2);
+    // sépalos naranjas detrás del pico
+    [[-1.95, 40], [-1.55, 48], [-1.2, 50], [-.86, 46]].forEach(([a, l], i) => { const k = ease((or - i * .32) / 1.3); q.save(); q.translate(5 + i * 2.4, -3); blade(mix(-.1, a + w * .012, k), l, 5.2, i % 2 ? 'rgb(255,132,24)' : 'rgb(236,96,20)', 'rgb(255,206,92)', k); q.restore(); });
+    const z = ease((or - 1.3) / 1.2); if (z > 0) { q.save(); q.translate(12, -4); q.rotate(mix(-.1, -.52, z)); const l = 42 * z; line('rgb(64,84,255)', 3.4, [0, 0], [l, 0]); poly('rgb(84,110,255)', [l * .55, -3.4], [l * 1.12, 0], [l * .55, 3.4]); line('rgb(170,190,255)', u, [0, -.6], [l * 1.1, 0]); q.restore(); }
+    const p = [[-5, 2.5], [2, -4.5], [16, -5.4], [50, -2.4], [18, 4.4], [4, 5.2], [-5, 2.5]].map(([x, y]) => [x * m, y * m]);
+    poly('rgb(44,126,92)', ...p); line('rgb(255,86,96)', u * 1.2, ...p.slice(0, 4)); line('rgb(126,214,150)', u, ...p.slice(3)); q.restore();
+  }
+  leaf(40 + w * 1.2, -104, 22, -50, 10, at(2.8, 4.4), 1); leaf(-44 + w, -52, -14, -46, 9.5, at(3.2, 4.2), 1); leaf(34 + w, -38, 14, -36, 8, at(4, 4), 1);
+  q.restore();
+}
+// ---- Junta las capas y las convierte en caracteres ----
+function compose(t) {
+  const A = back.getImageData(0, 0, cols, rows).data, F = front.getImageData(0, 0, cols, rows).data, M = man.getImageData(0, 0, cols, rows).data, js = Math.round(shore * dpr / gh);
+  const tone = v => 255 * (1 - Math.exp(-v * 1.25));
+  for (let n = 0, m = js * cols; n < m; n++) {           // cielo + pueblo
+    const k = n * 4, a = A[k+3] / 255, p = n * 3;
+    for (let c = 0; c < 3; c++) sky[p+c] = tone(sky[p+c]) * (1 - a) + A[k+c] * a;
+  }
+  sky.fill(0, js * cols * 3);
+  // contraluz: el borde que da a la luz brilla, más con los fuegos
+  const rim = 0 * clamp((t - BOOM) * 2);
+  for (let j = 1, C = cols * 4; j < rows; j++) for (let i = 0; i < cols - 1; i++) {
+    const k = (j * cols + i) * 4, a = M[k+3] / 255; if (!a) continue;
+    const e = clamp((M[k+3] - Math.min(M[k+3-C], M[k+7])) / 255) * rim * (a > .6 ? 1 : 0), o = F[k+3] / 255;
+    F[k] = mix(F[k], M[k] + 210 * e, a); F[k+1] = mix(F[k+1], M[k+1] + 165 * e, a); F[k+2] = mix(F[k+2], M[k+2] + 105 * e, a); F[k+3] = 255 * (a + o * (1 - a));
+  }
+  // hueco negro alrededor del cartero para que resalte
+  for (let j = 1; j < rows - 1; j++) for (let i = 3; i < cols - 3; i++) if (M[(j * cols + i) * 4 + 3] > 90)
+    for (let y = -1; y < 2; y++) for (let x = -3; x < 4; x++) { const n = (j + y) * cols + i + x; if (M[n * 4 + 3] < 60 && j + y < js) sky[n * 3] = sky[n * 3 + 1] = sky[n * 3 + 2] = 0; }
+  px32.fill(0xff030202);
+  const gd = gimg.data, GW = glowC.width, acc = new Float32Array(GW * glowC.height * 3), rw = cv.width;
+  for (let j = 0, n = 0; j < rows; j++) for (let i = 0; i < cols; i++, n++) {
+    const k = n * 4, a = F[k+3] / 255, p = n * 3;
+    let r = sky[p] * (1 - a) + F[k] * a, gg = sky[p+1] * (1 - a) + F[k+1] * a, b = sky[p+2] * (1 - a) + F[k+2] * a;
+    const mx = Math.max(r, gg, b), l = mx / 255; if (l < .035) continue;
+    if (l > .5) { const z = ((j / 3 | 0) * GW + (i / 5 | 0)) * 3, w = (l - .5) * (a > .5 ? .25 : 1); acc[z] += r * w; acc[z+1] += gg * w; acc[z+2] += b * w; }
+    const c = clamp(Math.round((Math.pow(l, .72) + noise[n] * .8) * (LV - 1)), 1, LV - 1), f = (.3 + .75 * Math.min(1, l * 1.15)) / l, G = glyph[c]; r *= f; gg *= f; b *= f;
+    for (let y = 0, z = 0; y < gh; y++) { let o = (j * gh + y) * rw + i * gw; for (let x = 0; x < gw; x++, z++, o++) { const v = G[z]; if (v > .05) px32[o] = 0xff000000 | Math.max(12, Math.min(255, b * v)) << 16 | Math.max(5, Math.min(255, gg * v)) << 8 | Math.max(4, Math.min(255, r * v)); } }
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.putImageData(out, 0, 0);
+  for (let i = 0; i < GW * glowC.height; i++) { for (let c = 0; c < 3; c++) gd[i*4+c] = acc[i*3+c] / 5; gd[i*4+3] = 255; }
+  glow.putImageData(gimg, 0, 0);
+  g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.globalAlpha = .75; g.drawImage(glowC, 0, 0, cols * gw, rows * gh);
+}
+// ---- Panel de código que se escribe solo ----
+const src = $('src'), paint = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/("[^"]*"?)|\b(const|function|if)\b|\b(\d+\.?\d*)|\b([a-zA-Z]+)(?=\()/g, (m, a, b, c, d) => a || c ? `<u>${m}</u>` : b ? `<b>${m}</b>` : `<em>${m}</em>`);
+let typed = -1;
+function code(t) {
+  const n = Math.floor(clamp((t - .4) / (BOOM - 1.2)) * CODE.length);
+  $('clock').textContent = 't ' + t.toFixed(1).padStart(4, '0') + 's';
+  $('info').textContent = t < 1.2 ? 'semilla' : t < 3 ? 'brotando' : t < 8 ? 'creciendo' : t < BLOOM ? 'floreciendo' : 'en flor';
+  if (n === typed) return; typed = n;
+  src.innerHTML = CODE.slice(0, n).split('\n').map((l, i, a) => `<div><s>${String(i + 1).padStart(2)}  </s>${paint(l)}${i === a.length - 1 ? '▏' : ''}</div>`).join('');
+}
+const btn = $('again');
+function draw(t) {
+  sky.fill(0);
+  for (let i = 0; i < 120; i++) spark(hash(i) * W, hash(i + 90) * shore, [.7, .8, 1], .16 + .4 * hash(i * 7) ** 3 + .1 * Math.sin(t * 1.4 + i * 2));
+  start(front); soil(t); start(man); plant(t);
+  fireworks(t);
+  start(back); hill(t);
+  compose(t); code(t);
+  btn.classList.toggle('on', !still && t > BOOM + 6);
+}
+let t0 = performance.now();
+const now = () => still ? BOOM + 3 : (performance.now() - t0) / 1000;
+let lastF = 0;
+function frame(n) { if (n - lastF > 28) { lastF = n; draw(now()); } requestAnimationFrame(frame); }
+btn.addEventListener('click', () => { t0 = performance.now(); });
+addEventListener('resize', () => { size(); draw(now()); });
+size();
+if (still) draw(now()); else requestAnimationFrame(frame);
+}
+</script></body></html>
