@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>El colibrí y la carta</title>
+<meta name="claude:search" content="Animación en vivo de línea fina sobre negro, hecha con caracteres diminutos. Un colibrí vuela de noche por un bosque con una carta en el pico, la carta cae en un lago pequeño, el sobre se abre y aparece un mensaje entre luciérnagas. Arte ASCII, tarjeta animada.">
+<style>
+:root{color-scheme:dark;--bg:#020203;--paper:#08080c;--ink:#f6e6bf}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font:700 18px/1.45 "Courier New",ui-monospace,Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#letter{position:fixed;overflow:hidden;border:1px solid #f6e2b4;border-bottom:0;height:0;background:var(--paper);color:var(--ink);visibility:hidden}
+#text{position:relative;padding:18px 18px 20px;font:400 15px/1.5 ui-monospace,Menlo,Consolas,monospace}
+#text p{margin:0;min-height:.7em;line-height:1.5}#text .hi{font-weight:700;color:#ffd479}#text .cita{color:#a9c6ff}
+#code{position:fixed;left:0;right:0;top:66%;bottom:0;background:#08090d;border-top:1px solid #23252f;overflow:hidden;display:flex;flex-direction:column}
+#bar{flex:none;height:30px;display:flex;align-items:center;gap:6px;padding:0 16px;color:#a9adc2;font:500 13px ui-monospace,Menlo,Consolas,monospace}
+#bar i{width:7px;height:7px;border-radius:50%;background:#ff5f57}#bar i+i{background:#febc2e}#bar i+i+i{background:#28c840}#bar span{margin-left:6px}
+#src{flex:1;min-height:0;padding:2px 16px 14px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;font:400 13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#b9bdd2}
+#src div{white-space:pre}#src div:last-child{background:#1c1710;box-shadow:-16px 0 #1c1710,16px 0 #1c1710}#src b{font-weight:400;color:#e8a34c}#src em{font-style:normal;color:#8fb8ff}#src u{text-decoration:none;color:#ffd479}#src s{text-decoration:none;color:#444859}
+#hud{position:fixed;left:16px;right:16px;top:14px;display:flex;justify-content:space-between;color:#6e7288;font:400 13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+#hud b{color:#e6e8f4;font-weight:600}
+button{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);min-height:46px;padding:0 22px;white-space:nowrap;border:1px solid #3a3c4a;border-radius:3px;background:#08090d;color:#d9d3c0;font:400 14px ui-monospace,Menlo,Consolas,monospace;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .6s}
+button.on{opacity:1;pointer-events:auto}
+button:focus-visible{outline:3px solid #6fd3ff;outline-offset:3px}
+</style></head><body>
+<canvas id="c" role="img" aria-label="Un colibrí deja caer una carta en un lago del bosque; el sobre se abre y muestra un mensaje"></canvas>
+<div id="hud" aria-hidden="true"><div><b>una carta para ti</b><br><span id="info"></span></div><span id="clock"></span></div>
+<div id="code" aria-hidden="true"><div id="bar"><i></i><i></i><i></i><span>colibri.js</span></div><div id="src"></div></div>
+<div id="letter"><div id="text"></div></div>
+<button id="again">Ver otra vez</button>
+<script>
+{
+// ====== EL MENSAJE DE LA CARTA ======
+const MENSAJE = `¡Feliz cumple Marian!
+
+Qué orgullo ver cómo brillas en lo que sea que haces y cómo creces cada día. Gracias por estar siempre al pendiente de todos nosotros y por nunca soltarnos, sin importar los kilómetros que nos pueden separar. Te deseo que este nuevo año te traiga tanto amor, paz y cuidado como tú nos lo das a nosotros. Eres un gran modelo a seguir, te quiero mucho 💗
+
+—Vanesita pioja`;
+// ====================================
+
+// Lo que se escribe en el panel de abajo
+const CODE = `const CAE = 5.5, ALETEOS = 50;
+
+function colibri(t) {
+  const noche = bosque(t);
+  noche.luna(); noche.arboles();
+  lago.reflejar(noche);
+  luciernagas.brillar(t);
+  ave.aletear(ALETEOS * t);
+  ave.pico.sostener(carta);
+  if (t > CAE) {
+    ave.pico.soltar(carta);
+    carta.girar(viento(t));
+  }
+  if (carta.enElLago) {
+    lago.ondas(carta);
+    sobre.abrir(MENSAJE);
+  }
+}`;
+
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
+const layer = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d', {willReadFrequently: true})]; };
+const [backC, back] = layer(), [frontC, front] = layer(), [manC, man] = layer(), [glowC, glow] = layer();
+let q = back;
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const mix = (a, b, k) => a + (b - a) * k;
+const hash = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+const TAU = Math.PI * 2;
+
+// Momentos de la historia, en segundos
+const DROP = 5.5, LAND = 8, ZOOM = 8.7, OPEN = 10.3, RISE = 11.3, TYPE = 12.2, RITMO = 30, BOOM = 10.2;
+const SPEED = 36;
+
+// Las capas se dibujan en lienzos diminutos: un pixel = un carácter
+const CH = " .':-=+*o#%@", LV = CH.length;
+let W, H, S, F, dpr, gw, gh, cols, rows, glyph, ground, shore, noise, sky, out, px32, gimg;
+function size() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 3, Math.sqrt(2.5e6 / (W * H)));
+  gw = Math.max(3, Math.round(clamp(W / 340, 1.95, 3.2) * dpr)); gh = Math.round(gw * 1.6);
+  cols = Math.ceil(W * dpr / gw); rows = Math.ceil(H * dpr / gh);
+  cv.width = cols * gw; cv.height = rows * gh; cv.style.width = cols * gw / dpr + 'px'; cv.style.height = rows * gh / dpr + 'px';
+  for (const c of [backC, frontC, manC]) { c.width = cols; c.height = rows; }
+  glowC.width = Math.ceil(cols / 5); glowC.height = Math.ceil(rows / 3);
+  S = Math.min(W / 262, H / 420); F = Math.min(W / 112, H / 178); ground = shore = Math.round(H * .5 * dpr / gh) * gh / dpr;
+  noise = Float32Array.from({length: cols * rows}, (_, i) => (hash(i) - .5) * .1);
+  sky = new Float32Array(cols * rows * 3);
+  out = g.createImageData(cv.width, cv.height); px32 = new Uint32Array(out.data.buffer);
+  gimg = glow.createImageData(glowC.width, glowC.height);
+  // máscara de cada letra, para pintarla pixel por pixel
+  const a = document.createElement('canvas'); a.width = gw * LV; a.height = gh; const x = a.getContext('2d');
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `bold ${gh * 1.05}px Menlo,Consolas,"DejaVu Sans Mono",monospace`;
+  for (let i = 1; i < LV; i++) { x.save(); x.beginPath(); x.rect(i * gw, 0, gw, gh); x.clip(); x.fillText(CH[i], (i + .5) * gw, gh * .52); x.restore(); }
+  const d = x.getImageData(0, 0, a.width, gh).data;
+  glyph = Array.from({length: LV}, (_, i) => { const m = new Float32Array(gw * gh); for (let j = 0; j < gh; j++) for (let k = 0; k < gw; k++) m[j * gw + k] = Math.min(1, d[(j * a.width + i * gw + k) * 4 + 3] / 255 * 1.25); return m; });
+}
+const poly = (c, ...p) => { q.fillStyle = c; q.beginPath(); p.forEach(([x, y], i) => i ? q.lineTo(x, y) : q.moveTo(x, y)); q.closePath(); q.fill(); };
+const line = (c, w, ...p) => { q.strokeStyle = c; q.lineWidth = w; q.lineCap = q.lineJoin = 'round'; q.beginPath(); p.forEach(([x, y], i) => i ? q.lineTo(x, y) : q.moveTo(x, y)); q.stroke(); };
+const disc = (c, x, y, r) => { q.fillStyle = c; q.beginPath(); q.arc(x, y, r, 0, TAU); q.fill(); };
+const n1 = (x, s) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return mix(hash(i + s), hash(i + 1 + s), u); };
+const rgb = (c, k = 1, a = 1) => `rgba(${c.map(v => Math.min(255, v * k) | 0)},${a})`;
+const grad = (x0, y0, x1, y1, ...st) => { const l = q.createLinearGradient(x0, y0, x1, y1); st.forEach(([p, c]) => l.addColorStop(p, c)); return l; };
+const halo = (x, y, r, c, a) => { const l = q.createRadialGradient(x, y, 0, x, y, r); l.addColorStop(0, rgb(c, 1, a)); l.addColorStop(.35, rgb(c, 1, a * .35)); l.addColorStop(1, rgb(c, 1, 0)); q.fillStyle = l; q.fillRect(x - r, y - r, r * 2, r * 2); };
+// Tubo con volumen: sombra, tono y brillo del lado de la luz
+const tube = (c, w, ...p) => { const o = d => p.map(([x, y]) => [x + w * d, y - w * d]); line(rgb(c, .42), w, ...p); line(rgb(c, .9), w * .66, ...o(.1)); line(rgb(c, 1.65), w * .24, ...o(.2)); };
+const start = c => { q = c; q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, cols, rows); q.setTransform(dpr / gw, 0, 0, dpr / gh, 0, 0); };
+
+// ---- Luz: suma brillo en una celda del cielo ----
+function spark(x, y, c, k) {
+  const i = x * dpr / gw | 0, j = y * dpr / gh | 0; if (x < 0 || y < 0 || i >= cols || j >= rows) return;
+  const n = (j * cols + i) * 3; sky[n] += c[0] * k; sky[n+1] += c[1] * k; sky[n+2] += c[2] * k;
+}
+const GOLD = [1, .7, .3], WHITE = [1, .95, .85], COLORS = [[1, .25, .38], [.3, .7, 1], [.72, .4, 1], [.3, 1, .6], [1, .62, .2], [1, .45, .8]];
+// Luciérnagas: pocas, lentas, se prenden y se apagan
+function fireflies(t, cam) {
+  const n = 14 + Math.round(16 * ease((t - OPEN) / 3));
+  for (let i = 0; i < n; i++) {
+    const far = .3 + .5 * hash(i * 3), span = W + 40, x = (((hash(i) * span - cam * far + Math.sin(t * .7 + i * 2) * 16) % span) + span) % span - 20;
+    const y = shore - S * (8 + 78 * hash(i + 40)) + Math.sin(t * .9 + i * 1.7) * 9, k = Math.max(0, Math.sin(t * 1.5 + i * 2.6)) ** 2;
+    spark(x, y, [.9, 1, .3], 2.6 * k); for (const [d, e] of [[-1, 0], [1, 0], [0, 1.6], [0, -1.6]]) spark(x + d * cel(), y + e * cel(), [.7, .9, .2], .8 * k);
+  }
+}
+// ---- Bosque: contornos de árboles, luna y un lago pequeño ----
+const cel = () => gw / dpr;
+const outline = (c, ...p) => { poly('#000', ...p); line(c, cel() * .9, ...p); };
+let lakeX = 0, RX = 0, RY = 0, LY = 0;
+const inLake = (x, y) => ((x - lakeX) / RX) ** 2 + ((y - LY) / RY) ** 2 < 1;
+function each(step, off, fn) {
+  const st = step * S, a = Math.floor(off / st) - 1, b = Math.ceil((off + W) / st) + 1;
+  for (let i = a; i <= b; i++) fn(i, i * st - off + hash(i * 3.7) * st * .5);
+}
+function pine(x, h, c, sw, trunk) {
+  line(trunk, cel(), [x, shore], [x, shore - h * .1]);
+  const p = [[x + sw, shore - h]]; for (let j = 1; j < 4; j++) { const y = shore - h * (1 - j * .3), w = h * .078 * (j + .5); p.push([x + w, y]); if (j < 3) p.push([x + w * .5, y]); }
+  const l = p.slice(1).map(([a, b]) => [2 * x - a, b]).reverse(); outline(c, ...p, ...l, p[0]);
+}
+function leafy(x, h, c, sw, trunk) {
+  line(trunk, cel(), [x, shore], [x, shore - h * .5]); line(trunk, cel(), [x, shore - h * .32], [x + h * .1, shore - h * .46]);
+  const p = []; for (let j = 0; j <= 18; j++) { const a = j / 18 * TAU, m = h * .25 * (1 + .13 * Math.sin(a * 5 + x * 0)); p.push([x + sw + Math.cos(a) * m, shore - h * .72 + Math.sin(a) * m]); }
+  outline(c, ...p);
+}
+function forest(cam, t) {
+  const mx = W * .24, my = H * .2, mr = Math.max(13, S * 12);              // luna creciente
+  disc('rgb(236,232,206)', mx, my, mr); disc('#000', mx + mr * .5, my - mr * .22, mr * .92);
+  each(24, cam * .1, (i, x) => { const h = S * (60 + 34 * hash(i)), c = 'rgb(38,52,70)'; outline(c, [x - h * .16, shore], [x, shore - h], [x + h * .16, shore]); });
+  each(39, cam * .35, (i, x) => { const h = S * (52 + 34 * hash(i + 3)), sw = Math.sin(t * .8 + i) * S; hash(i + 9) < .62 ? pine(x, h, 'rgb(66,134,106)', sw, 'rgb(84,70,60)') : leafy(x, h, 'rgb(92,150,92)', sw, 'rgb(84,70,60)'); });
+  each(88, cam, (i, x) => {                                               // troncos cercanos
+    const h = shore + 9, k = 'rgb(104,88,80)'; if (hash(i + 2) < .35) return;
+    outline(k, [x, shore], [x + S * 1.6, shore - S * 20], [x + S, shore - h], [x + S * 5, shore - h], [x + S * 5.4, shore - S * 20], [x + S * 8, shore]);
+    line(k, cel(), [x + S * 5, shore - S * 74], [x + S * 16, shore - S * 88]); for (let j = 0; j < 7; j++) disc('rgb(86,150,96)', x + S * (12 + 9 * hash(i * 7 + j)), shore - S * (84 + 10 * hash(i * 5 + j)), cel() * .8);
+  });
+}
+function lakeside(cam, t) {
+  const kh = gh / dpr;
+  q.fillStyle = 'rgb(112,120,116)'; q.fillRect(0, shore, W, kh); q.clearRect(lakeX - RX, shore, RX * 2, kh);
+  q.fillStyle = 'rgb(150,170,190)'; for (let x = lakeX - RX * .86; x < lakeX + RX * .86; x += cel() * 2) q.fillRect(x, shore, cel(), kh);
+  q.strokeStyle = 'rgb(84,104,120)'; q.lineWidth = cel() * .9; q.beginPath(); for (let i = 0; i <= 60; i++) { const a = -.7 + i / 60 * (Math.PI + 1.4), x = lakeX + Math.cos(a) * RX, y = LY + Math.sin(a) * RY; if (y < shore + kh) q.moveTo(x, shore + kh); else q.lineTo(x, y); } q.stroke();
+  each(5, cam, (i, x) => { const y = shore + S * (5 + 60 * hash(i * 1.3)), h = S * (2.5 + 3 * hash(i)); if (inLake(x, y) || inLake(x, y - h) || y > H * .66) return; line('rgb(46,84,62)', cel() * .8, [x, y], [x - S, y - h]); line('rgb(46,84,62)', cel() * .8, [x + S * 1.4, y], [x + S * 2, y - h * .8]); if (hash(i + 6) > .86) disc(hash(i) < .5 ? 'rgb(255,130,170)' : 'rgb(255,214,110)', x - S, y - h, cel() * .9); });
+  for (const o of [-.9, -.84, .8, .88, .93]) { const x = lakeX + RX * o, h = S * (15 + 7 * hash(o * 50)), w = Math.sin(t * 1.3 + o * 9) * S; line('rgb(78,128,84)', cel() * .8, [x, LY], [x + w, LY - h]); line('rgb(170,116,70)', cel() * 1.4, [x + w, LY - h], [x + w, LY - h + S * 4]); }   // tules
+  const a = t - LAND; if (a > 0) for (let i = 0; i < 4; i++) { const g0 = a - i * .55; if (g0 < 0 || g0 > 3) continue; const R = Math.min(RX * .9, S * (8 + 26 * g0)); q.strokeStyle = rgb([150, 196, 230], 1, .8 * (1 - g0 / 3)); q.lineWidth = cel() * .9; q.beginPath(); q.ellipse(W / 2, LY, R, R * RY / RX * .9, 0, 0, TAU); q.stroke(); }
+}
+// ---- Colibrí ----
+const BIRD = 1.55, TIP = [27, -8.5];
+function bird(x, y, t, tilt) {
+  q.save(); q.translate(x, y); q.scale(S * BIRD, S * BIRD); q.rotate(tilt); const u = cel() / S / BIRD;
+  const wing = (a, c, k) => { q.save(); q.translate(1, -4); q.rotate(a); line(c, u * k, [0, 0], [-5, -8], [-9, -18], [-10, -25], [-4, -17], [2, -7], [0, 0]); q.restore(); };
+  const f = Math.sin(t * 31), g1 = 'rgb(60,214,140)';
+  wing(-.5 + f * 1.05 + .3, 'rgb(48,92,110)', .9); wing(-.5 + Math.sin(t * 31 - .9) * 1.05, 'rgb(40,84,100)', .8);
+  for (const [a, b] of [[-20, 8], [-19, 11], [-16, 14]]) line('rgb(40,150,130)', u * 1.1, [-6, 4], [a, b]);
+  line('rgb(34,150,104)', 7.4, [-5, 3.4], [6, -3]); line(g1, 4, [-5, 1.6], [6, -4.6]); line('rgb(214,224,206)', 2.2, [-2, 5], [7, -.4]);
+  disc(g1, 10, -7.4, 4.3); line('rgb(255,64,104)', 2.8, [9.4, -3.8], [12.4, -5]); disc('#000', 11.4, -8.4, Math.max(.8, u * .7)); 
+  line('rgb(226,220,200)', u * 1.1, [13.8, -8], TIP);
+  wing(-.5 + f * 1.05, 'rgb(130,226,240)', 1.15);
+  q.restore();
+  const c = Math.cos(tilt), n = Math.sin(tilt), k = S * BIRD; return [x + (TIP[0] * c - TIP[1] * n) * k, y + (TIP[0] * n + TIP[1] * c) * k];
+}
+// ---- Sobre: contorno que se dibuja al acercarse ----
+function envelope(x, y, w, rot, open, sx = 1, z = 0) {
+  const h = w * .58, k = cel(), c = 'rgb(246,226,180)', top = -h / 2, tip = top + h * .56 * (1 - 2 * open), fill = rgb([246, 226, 180], mix(.85, .035, z));
+  q.save(); q.translate(x, y); q.rotate(rot); q.scale(1, sx);
+  const flap = () => { poly(fill, [-w/2, top], [0, tip], [w/2, top]); line(c, k, [-w/2, top], [0, tip], [w/2, top]); };
+  if (open > .5) flap();
+  poly(fill, [-w/2, top], [w/2, top], [w/2, h/2], [-w/2, h/2]); line(c, k, [-w/2, top], [w/2, top], [w/2, h/2], [-w/2, h/2], [-w/2, top]);
+  if (z > .2) line(rgb([246, 226, 180], .5 * z), k * .8, [-w/2, h/2], [0, h * .05], [w/2, h/2]);
+  if (open <= .5) { flap(); if (open < .1) disc('rgb(255,72,84)', 0, tip, Math.max(k, w * .04)); }
+  q.restore();
+}
+// ---- Junta las capas y las convierte en caracteres ----
+function compose(t) {
+  const A = back.getImageData(0, 0, cols, rows).data, F = front.getImageData(0, 0, cols, rows).data, M = man.getImageData(0, 0, cols, rows).data, js = Math.round(shore * dpr / gh);
+  const tone = v => 255 * (1 - Math.exp(-v * 1.25));
+  for (let n = 0, m = js * cols; n < m; n++) {           // cielo + pueblo
+    const k = n * 4, a = A[k+3] / 255, p = n * 3;
+    for (let c = 0; c < 3; c++) sky[p+c] = tone(sky[p+c]) * (1 - a) + A[k+c] * a;
+  }
+  for (let j = js; j < rows; j++) {                      // el agua es el cielo al revés, con olas
+    const y = j * gh / dpr, d = j - js, sj = Math.max(0, Math.round(js - 1 - d * 2.5)), amp = .6 + d * .05, ph = Math.sin(j * .9 + t * 3) * amp + Math.sin(j * .37 - t * 1.9) * amp;
+    for (let i = 0; i < cols; i++) {
+      if (!inLake(i * gw / dpr, y)) continue;
+      const si = clamp(Math.round(i + ph + Math.sin(i * .5 + j + t * 4) * .8), 0, cols - 1), rip = (hash(j * 3 + Math.floor((i + t * 3 * (j % 2 ? 1 : -1)) / 4)) > .45 ? .62 : .12) * 1.15;
+      const s0 = (sj * cols + si) * 3, s1 = (Math.min(js - 1, sj + 2) * cols + si) * 3, p = (j * cols + i) * 3;
+      for (let c = 0; c < 3; c++) sky[p+c] = Math.max(sky[s0+c], sky[s1+c]) * rip + (rip > .3 && j % 3 === 0 ? [14, 30, 48][c] : 0) ;
+    }
+  }
+  // contraluz: el borde que da a la luz brilla, más con los fuegos
+  const rim = 0 * clamp((t - BOOM) * 2);
+  for (let j = 1, C = cols * 4; j < rows; j++) for (let i = 0; i < cols - 1; i++) {
+    const k = (j * cols + i) * 4, a = M[k+3] / 255; if (!a) continue;
+    const e = clamp((M[k+3] - Math.min(M[k+3-C], M[k+7])) / 255) * rim * (a > .6 ? 1 : 0), o = F[k+3] / 255;
+    F[k] = mix(F[k], M[k] + 210 * e, a); F[k+1] = mix(F[k+1], M[k+1] + 165 * e, a); F[k+2] = mix(F[k+2], M[k+2] + 105 * e, a); F[k+3] = 255 * (a + o * (1 - a));
+  }
+  // hueco negro alrededor del cartero para que resalte
+  for (let j = 1; j < rows - 1; j++) for (let i = 3; i < cols - 3; i++) if (M[(j * cols + i) * 4 + 3] > 90)
+    for (let y = -1; y < 2; y++) for (let x = -3; x < 4; x++) { const n = (j + y) * cols + i + x; if (M[n * 4 + 3] < 60 && j + y < js) sky[n * 3] = sky[n * 3 + 1] = sky[n * 3 + 2] = 0; }
+  px32.fill(0xff030202);
+  const gd = gimg.data, GW = glowC.width, acc = new Float32Array(GW * glowC.height * 3), rw = cv.width;
+  for (let j = 0, n = 0; j < rows; j++) for (let i = 0; i < cols; i++, n++) {
+    const k = n * 4, a = F[k+3] / 255, p = n * 3;
+    let r = sky[p] * (1 - a) + F[k] * a, gg = sky[p+1] * (1 - a) + F[k+1] * a, b = sky[p+2] * (1 - a) + F[k+2] * a;
+    const mx = Math.max(r, gg, b), l = mx / 255; if (l < .035) continue;
+    if (l > .5) { const z = ((j / 3 | 0) * GW + (i / 5 | 0)) * 3, w = (l - .5) * (a > .5 ? .25 : 1); acc[z] += r * w; acc[z+1] += gg * w; acc[z+2] += b * w; }
+    const c = clamp(Math.round((Math.pow(l, .72) + noise[n] * .8) * (LV - 1)), 1, LV - 1), f = (.3 + .75 * Math.min(1, l * 1.15)) / l, G = glyph[c]; r *= f; gg *= f; b *= f;
+    for (let y = 0, z = 0; y < gh; y++) { let o = (j * gh + y) * rw + i * gw; for (let x = 0; x < gw; x++, z++, o++) { const v = G[z]; if (v > .05) px32[o] = 0xff000000 | Math.max(12, Math.min(255, b * v)) << 16 | Math.max(5, Math.min(255, gg * v)) << 8 | Math.max(4, Math.min(255, r * v)); } }
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.putImageData(out, 0, 0);
+  for (let i = 0; i < GW * glowC.height; i++) { for (let c = 0; c < 3; c++) gd[i*4+c] = acc[i*3+c] / 5; gd[i*4+3] = 255; }
+  glow.putImageData(gimg, 0, 0);
+  g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.globalAlpha = .75; g.drawImage(glowC, 0, 0, cols * gw, rows * gh);
+}
+// ---- Panel de código que se escribe solo ----
+const src = $('src'), paint = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/("[^"]*"?)|\b(const|function|if)\b|\b(\d+\.?\d*)|\b([a-zA-Z]+)(?=\()/g, (m, a, b, c, d) => a || c ? `<u>${m}</u>` : b ? `<b>${m}</b>` : `<em>${m}</em>`);
+let typed = -1;
+function code(t) {
+  const n = Math.floor(clamp(t / (ZOOM - .5)) * CODE.length); $('code').style.transform = `translateY(${ease((t - ZOOM) / .8) * 105}%)`;
+  $('clock').textContent = 't ' + t.toFixed(1).padStart(4, '0') + 's';
+  $('info').textContent = t < DROP ? 'cartas 1 · en el pico' : t < LAND ? 'cartas 1 · cayendo' : t < RISE ? 'cartas 1 · sobre el lago' : 'cartas 1 · entregada';
+  if (n === typed) return; typed = n;
+  src.innerHTML = CODE.slice(0, n).split('\n').map((l, i, a) => `<div><s>${String(i + 1).padStart(2)}  </s>${paint(l)}${i === a.length - 1 ? '▏' : ''}</div>`).join('');
+}
+const box = $('letter'), text = $('text'), btn = $('again');
+let shown = -1;
+function draw(t) {
+  // La cámara frena para quedarse con la carta; el cartero sigue su camino
+  const br = LAND - DROP, b = clamp(t - DROP, 0, br), v = SPEED * S;
+  const cam = 40 * S + v * Math.min(t, DROP) + v * (b - b * b / (2 * br));
+  const camEnd = 40 * S + v * DROP + v * br / 2;
+  RX = Math.min(W * .43, S * 170); RY = H * .085; LY = shore + H * .055; lakeX = W * .5 + camEnd - cam;
+  sky.fill(0);
+  for (let i = 0; i < 90; i++) spark(hash(i) * W, hash(i + 90) * shore, [.7, .8, 1], .16 + .4 * hash(i * 7) ** 3 + .1 * Math.sin(t * 1.4 + i * 2));
+  fireflies(t, cam);
+  start(back); forest(cam, t);
+  start(front); lakeside(cam, t);
+  start(man);
+  // el colibrí entra, avanza con quiebres, suelta la carta y se queda flotando arriba
+  const fly = u => { const k = ease((u - DROP - .3) / 2.6), e = ease(u / 2.2); return [mix(mix(-W * .3, W * .4, e) + Math.sin(u * 1.3) * W * .045, W * .68, k) + Math.sin(u * 1.1) * S * 4 * k, mix(shore - S * 74 + Math.sin(u * 2.1) * S * 11, H * .17, k) + Math.sin(u * 3.3) * S * 2.4]; };
+  const [bx, by] = fly(t), vx = fly(t + .05)[0] - bx, tilt = clamp((fly(t + .05)[1] - by) * .06, -.35, .35) + (t > DROP ? .22 * ease((t - DROP) * 2) * (1 - ease((t - LAND) / 2)) : 0);
+  const tip = bird(bx, by, t, tilt), sw = Math.sin(t * 4.2) * .13 - .1;
+  const eW = Math.min(W * .94, 500), cy = H * .8 + eW * .29, small = S * 19;
+  if (t <= DROP) envelope(tip[0] + Math.sin(-sw) * small * .3, tip[1] + small * .29, small, sw, 0);
+  else {
+    const f = clamp((t - DROP) / (LAND - DROP)), z = ease((t - ZOOM) / 1.3), op = ease((t - OPEN) / .7), [ax, ay] = fly(DROP);
+    let x = mix(ax + TIP[0] * S * BIRD, W / 2, ease(f)) + Math.sin(f * 11) * S * 9 * (1 - f) * Math.min(1, f * 5), y = mix(ay + TIP[1] * S * BIRD + small * .29, LY - S * 2, f * f * .6 + f * .4) + (f === 1 ? Math.sin(t * 2.4) * S * .8 * (1 - z) : 0);
+    x = mix(x, W / 2, z); y = mix(y, cy, z);
+    const rot = (Math.sin(f * 9) * .7 - .1) * (1 - f) + mix(.08, 0, z) * (f === 1), flip = f < 1 ? 1 - Math.min(1, f * 4) * .55 * Math.abs(Math.sin(f * 8)) : mix(.72, 1, z);
+    envelope(x, y, mix(small, eW, z), rot, op, flip, z);
+  }
+  compose(t); code(t);
+  // La carta sale del sobre y crece conforme se escribe
+  const r = ease((t - RISE) / .9), mouth = cy - eW * .29, n = clamp(Math.floor((t - TYPE) * RITMO), 0, chars.length);
+  box.style.visibility = r > 0 ? 'visible' : 'hidden';
+  if (n !== shown) { shown = n; write(n); }
+  if (r > 0) {
+    const w = eW * .9, max = mouth - 66; box.style.width = w + 'px'; box.style.left = (W - w) / 2 + 'px';
+    const done = n === chars.length, need = done ? text.offsetHeight : tipEl.offsetTop + tipEl.offsetHeight + 16, goal = Math.min(need + 1, max);
+    paper = still ? goal : paper + (goal - paper) * .16;
+    box.style.height = paper * r + 'px'; box.style.top = mouth - paper * r + 'px';
+    box.style.overflowY = done && need > max ? 'auto' : 'hidden'; if (!done) box.scrollTop = Math.max(0, need - max);
+  } else paper = 0;
+  btn.classList.toggle('on', !still && t > TYPE + chars.length / RITMO + 1.5);
+}
+// Cada renglón es un párrafo; lo que falta por escribir ocupa su lugar, invisible
+const chars = [...MENSAJE], lines = MENSAJE.split('\n').map(l => { const p = document.createElement('p'), a = document.createElement('span'), b = document.createElement('span'); b.style.opacity = 0; p.append(a, b); text.append(p); return {c: [...l], a, b, p}; });
+let paper = 0, tipEl = lines[0].a;
+lines[0].p.className = 'hi'; lines.forEach(l => { if (/^["—]/.test(l.c.join(''))) l.p.className = 'cita'; });
+function write(n) {
+  for (const l of lines) { const k = clamp(n, 0, l.c.length); l.a.textContent = l.c.slice(0, k).join('') || '\u200b'; l.b.textContent = l.c.slice(k).join(''); if (n >= 0) tipEl = l.a; n -= l.c.length + 1; }
+}
+let t0 = performance.now();
+const now = () => still ? 60 : (performance.now() - t0) / 1000;
+let lastF = 0;
+function frame(n) { if (n - lastF > 28) { lastF = n; draw(now()); } requestAnimationFrame(frame); }
+btn.addEventListener('click', () => { t0 = performance.now(); });
+addEventListener('resize', () => { size(); draw(now()); });
+size();
+if (still) draw(now()); else requestAnimationFrame(frame);
+}
+</script></body></html>
