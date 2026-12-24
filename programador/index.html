@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>El programador en Nochebuena</title>
+<meta name="claude:search" content="Animación navideña en vivo hecha con caracteres diminutos. Un programador visto de espaldas escribe código en su monitor, corre un comando en la terminal y en la pantalla aparece feliz navidad con nieve, pinos y luces. Arte ASCII, tarjeta para programadores.">
+<style>
+:root{color-scheme:dark;--bg:#020203;--paper:#08080c;--ink:#f6e6bf}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font:700 18px/1.45 "Courier New",ui-monospace,Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+#hud{position:fixed;left:16px;right:16px;top:14px;display:flex;justify-content:space-between;color:#6e7288;font:400 13px/1.5 ui-monospace,Menlo,Consolas,monospace}
+#hud b{color:#e6e8f4;font-weight:600}
+button{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);min-height:44px;padding:0 20px;border:1px solid #3a3c4a;border-radius:3px;background:#08090d;color:#ffd479;font:400 14px ui-monospace,Menlo,Consolas,monospace;white-space:nowrap;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .6s}
+button.on{opacity:1;pointer-events:auto}
+button:focus-visible{outline:3px solid #6fd3ff;outline-offset:3px}
+</style></head><body>
+<canvas id="c" role="img" aria-label="Un programador de espaldas escribe código, corre el programa y en su monitor aparece feliz navidad"></canvas>
+<div id="hud" aria-hidden="true"><div><b>el programador</b><br><span id="info"></span></div><span id="clock"></span></div>
+<button id="again">ver otra vez</button>
+<script>
+{
+// ====== LO QUE SALE EN EL MONITOR ======
+const DESEO = ["FELIZ", "NAVIDAD"];
+const COMANDO = "node navidad.js";
+// =======================================
+
+// Lo que se escribe en el panel de abajo
+const CODE = `const deseo = "Feliz Navidad";
+
+function navidad(noche) {
+  noche.nevar();
+  const arbol = new Arbol();
+  arbol.poner("estrella");
+  arbol.luces.encender();
+  // sin bugs, por favor
+  for (const amigo of todos) {
+    amigo.abrazar();
+  }
+  monitor.mostrar(deseo);
+}
+
+navidad(nochebuena);`;
+
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
+const layer = () => { const c = document.createElement('canvas'); return [c, c.getContext('2d', {willReadFrequently: true})]; };
+const [backC, back] = layer(), [frontC, front] = layer(), [manC, man] = layer(), [glowC, glow] = layer();
+let q = back;
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const ease = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const mix = (a, b, k) => a + (b - a) * k;
+const hash = n => { const s = Math.sin(n * 127.1 + 11.7) * 43758.5453; return s - Math.floor(s); };
+const TAU = Math.PI * 2;
+
+// Momentos de la historia, en segundos
+const FIN = 10.6, CMD = 11.2, ENTER = 12.9, RUN = 14.5;
+
+// Las capas se dibujan en lienzos diminutos: un pixel = un carácter
+const CH = " .':-=+*o#%@", LV = CH.length;
+const mon = {}; let Q = 1;
+let W, H, S, F, P, dpr, gw, gh, cols, rows, glyph, ground, shore, noise, sky, out, px32, gimg;
+function size() {
+  W = innerWidth; H = innerHeight; dpr = Math.min(devicePixelRatio || 1, 3, Math.sqrt(2.5e6 / (W * H)));
+  gw = Math.max(3, Math.round(clamp(W / 340, 1.95, 3.2) * dpr)); gh = Math.round(gw * 1.6);
+  cols = Math.ceil(W * dpr / gw); rows = Math.ceil(H * dpr / gh);
+  cv.width = cols * gw; cv.height = rows * gh; cv.style.width = cols * gw / dpr + 'px'; cv.style.height = rows * gh / dpr + 'px';
+  for (const c of [backC, frontC, manC]) { c.width = cols; c.height = rows; }
+  glowC.width = Math.ceil(cols / 5); glowC.height = Math.ceil(rows / 3);
+  S = Math.min(W / 262, H / 420); F = Math.min(W / 112, H / 178); P = Math.min(W / 262, H / 500); ground = shore = H + 40; mon.w = Math.min(W * .9, H * .62, 560); mon.h = mon.w * .64; mon.x = (W - mon.w) / 2; mon.y = Math.max(96, H * .17); Q = Math.min(mon.w / 351, (H - mon.y - mon.h) / 400);
+  noise = Float32Array.from({length: cols * rows}, (_, i) => (hash(i) - .5) * .1);
+  sky = new Float32Array(cols * rows * 3);
+  out = g.createImageData(cv.width, cv.height); px32 = new Uint32Array(out.data.buffer);
+  gimg = glow.createImageData(glowC.width, glowC.height);
+  words();
+  // máscara de cada letra, para pintarla pixel por pixel
+  const a = document.createElement('canvas'); a.width = gw * LV; a.height = gh; const x = a.getContext('2d');
+  x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `bold ${gh * 1.05}px Menlo,Consolas,"DejaVu Sans Mono",monospace`;
+  for (let i = 1; i < LV; i++) { x.save(); x.beginPath(); x.rect(i * gw, 0, gw, gh); x.clip(); x.fillText(CH[i], (i + .5) * gw, gh * .52); x.restore(); }
+  const d = x.getImageData(0, 0, a.width, gh).data;
+  glyph = Array.from({length: LV}, (_, i) => { const m = new Float32Array(gw * gh); for (let j = 0; j < gh; j++) for (let k = 0; k < gw; k++) m[j * gw + k] = Math.min(1, d[(j * a.width + i * gw + k) * 4 + 3] / 255 * 1.25); return m; });
+}
+const poly = (c, ...p) => { q.fillStyle = c; q.beginPath(); p.forEach(([x, y], i) => i ? q.lineTo(x, y) : q.moveTo(x, y)); q.closePath(); q.fill(); };
+const line = (c, w, ...p) => { q.strokeStyle = c; q.lineWidth = w; q.lineCap = q.lineJoin = 'round'; q.beginPath(); p.forEach(([x, y], i) => i ? q.lineTo(x, y) : q.moveTo(x, y)); q.stroke(); };
+const disc = (c, x, y, r) => { q.fillStyle = c; q.beginPath(); q.arc(x, y, r, 0, TAU); q.fill(); };
+const n1 = (x, s) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return mix(hash(i + s), hash(i + 1 + s), u); };
+const rgb = (c, k = 1, a = 1) => `rgba(${c.map(v => Math.min(255, v * k) | 0)},${a})`;
+const grad = (x0, y0, x1, y1, ...st) => { const l = q.createLinearGradient(x0, y0, x1, y1); st.forEach(([p, c]) => l.addColorStop(p, c)); return l; };
+const halo = (x, y, r, c, a) => { const l = q.createRadialGradient(x, y, 0, x, y, r); l.addColorStop(0, rgb(c, 1, a)); l.addColorStop(.35, rgb(c, 1, a * .35)); l.addColorStop(1, rgb(c, 1, 0)); q.fillStyle = l; q.fillRect(x - r, y - r, r * 2, r * 2); };
+// Tubo con volumen: sombra, tono y brillo del lado de la luz
+const tube = (c, w, ...p) => { const o = d => p.map(([x, y]) => [x + w * d, y - w * d]); line(rgb(c, .42), w, ...p); line(rgb(c, .9), w * .66, ...o(.1)); line(rgb(c, 1.65), w * .24, ...o(.2)); };
+const start = c => { q = c; q.setTransform(1, 0, 0, 1, 0, 0); q.clearRect(0, 0, cols, rows); q.setTransform(dpr / gw, 0, 0, dpr / gh, 0, 0); };
+
+// ---- Luz: suma brillo en una celda del cielo ----
+function spark(x, y, c, k) {
+  const i = x * dpr / gw | 0, j = y * dpr / gh | 0; if (x < 0 || y < 0 || i >= cols || j >= rows) return;
+  const n = (j * cols + i) * 3; sky[n] += c[0] * k; sky[n+1] += c[1] * k; sky[n+2] += c[2] * k;
+}
+const GOLD = [1, .7, .3], WHITE = [1, .95, .85], COLORS = [[1, .25, .38], [.3, .7, 1], [.72, .4, 1], [.3, 1, .6], [1, .62, .2], [1, .45, .8]];
+// ---- FELIZ NAVIDAD en puntos, dentro del monitor ----
+let dust = [];
+const cel = () => gw / dpr;
+function words() {
+  const c = document.createElement('canvas'), x = c.getContext('2d', {willReadFrequently: true}), cw = cel(), ch = gh / dpr, font = z => `800 ${z}px "Trebuchet MS","DejaVu Sans",Arial,sans-serif`;
+  dust = []; x.font = font(100); const zs = DESEO.map(l => Math.min(mon.w * .88 / x.measureText(l).width * 100, mon.h * .4)); let y = mon.y + mon.h * .07;
+  DESEO.forEach((l, n) => {
+    const z = zs[n]; x.font = font(z); const w = x.measureText(l).width; c.width = Math.ceil(w) + 2; c.height = Math.ceil(z); x.font = font(z); x.fillStyle = '#fff'; x.fillText(l, 1, z * .8);
+    const d = x.getImageData(0, 0, c.width, c.height).data; for (let b = 0; b < c.height; b += ch) for (let a = (Math.round(b / ch) % 2) * cw; a < c.width; a += cw * 2) if (d[((b | 0) * c.width + (a | 0)) * 4 + 3] > 120) dust.push([(W - w) / 2 + a, y + b, n]);
+    y += z * .9;
+  });
+}
+const inside = (x, y) => x > mon.x + 7 * Q && x < mon.x + mon.w - 7 * Q && y > mon.y + 7 * Q && y < mon.y + mon.h - 7 * Q;
+function screen(t) {
+  const a = t - RUN; if (a < 0) return;
+  const cx = W / 2, cy = mon.y + mon.h * .45, e = 1 - Math.exp(-3.4 * a);
+  dust.forEach(([x, y, n], i) => { const h = hash(i * 1.3), X = mix(cx, x, e) + Math.sin(i * 2.4 + a * 3) * mon.w * .1 * (1 - e), Y = mix(cy, y, e) + Math.cos(i * 1.9 + a * 3) * mon.h * .16 * (1 - e), hot = clamp(1 - a * .9) * .6, c = n ? [1, .18, .18] : [.14, 1, .34];
+    spark(X, Y, h > .9 ? [1, .96, .9] : c.map(v => mix(v, 1, hot)), 1.7 * (.78 + .5 * Math.sin(t * (4 + h * 5) + i * 2.1))); });
+  for (let i = 0; i < 70; i++) { const y = mon.y + (hash(i + 7) * mon.h + t * (12 + 18 * hash(i))) % mon.h, x = mon.x + hash(i * 3) * mon.w + Math.sin(t + i) * 6; if (inside(x, y)) spark(x, y, [.85, .92, 1], .5 * clamp(a)); }
+  // la nieve y las chispas se salen de la pantalla
+  if (a < 2.4) for (let i = 0; i < 260; i++) { const w = hash(i) * TAU, v = (.35 + .75 * hash(i + 5)) * mon.w, k = 1 - Math.exp(-2 * a); spark(cx + Math.cos(w) * v * k, cy + Math.sin(w) * v * k * .8 + 46 * a * a, [[1, .3, .3], [.3, 1, .45], [1, .8, .3], [.5, .8, 1]][i % 4], 1.7 * clamp(1 - a / 2.4)); }
+  for (let i = 0; i < 80; i++) { const v = 14 + 22 * hash(i + 2), y = (hash(i + 7) * H + a * v) % H, x = (((hash(i) * W + Math.sin(t * .6 + i) * 12) % W) + W) % W; if (!inside(x, y)) spark(x, y, [.8, .88, 1], (.2 + .4 * hash(i * 3)) * clamp(a / 3)); }
+}
+function pine(x, y, h, k, on, t) {
+  q.fillStyle = 'rgb(84,54,38)'; q.fillRect(x - h * .025, y - h * .1, h * .05, h * .1); const N = 5;
+  for (let j = N - 1; j >= 0; j--) {
+    const a = y - h * (1 - j * .17), b = y - h * (.8 - j * .18), w = h * (.1 + j * .065), z = v => Math.round(v * 100) / 100, zig = [];
+    for (let i = 0; i <= 8; i++) zig.push([x + w - w * 2 * i / 8, b + (i % 2 ? h * .03 : 0)]);
+    poly(grad(x - w, 0, x + w, 0, [0, rgb([14, 56, 58], k)], [.6, rgb([30, 104, 88], k)], [1, rgb([18, 66, 66], k)]), [x, a], ...zig);
+    line(rgb([224, 236, 255], k), Math.max(cel() * 1.1, h * .022), [x - w * .92, b - h * .012], [x - w * .42, b - h * .085], [x, a]); line(rgb([150, 176, 214], k), cel(), [x, a], [x + w * .5, b - h * .08], [x + w * .9, b - h * .012]);
+    if (on >= 0) for (let i = 0; i < 3 + j; i++) { const u = (i + .5) / (3 + j) * 2 - 1, L = [[255, 70, 70], [255, 214, 80], [90, 190, 255], [255, 120, 220]][(i + j * 2) % 4]; disc(rgb(L, .3 + on * (.85 + .45 * Math.sin(t * 5 + i * 2 + j * 3))), x + u * w * .72, b - h * .035 - (1 - Math.abs(u)) * h * .025, Math.max(cel() * 1.1, h * (.014 + .012 * on))); }
+  }
+  if (on >= 0) { const c = rgb([255, 226, 110], .45 + .75 * on), R = h * .07 * (1 + .08 * Math.sin(t * 6)), p = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * TAU / 10, m = i % 2 ? R * .45 : R; p.push([x + Math.cos(a) * m, y - h * 1.02 + Math.sin(a) * m]); } if (on > .1) halo(x, y - h, h * .28, [255, 210, 110], .45 * on); poly(c, ...p); }
+}
+
+const LUZ = [[255, 70, 70], [255, 206, 80], [80, 230, 120], [100, 180, 255], [240, 120, 255]];
+function room(t) {
+  const on = ease((t - RUN) / .8), k = cel(), mx = mon.x, my = mon.y, D = my + mon.h + 50 * Q;
+  // serie de luces en la pared
+  const y0 = Math.max(60, my - 40), n = Math.max(3, Math.round(W / 150)), st = W / n, pt = u => { const v = u * n, f = v % 1; return [u * W, y0 + Math.sin(f * Math.PI) * 20]; };
+  line('rgb(62,78,70)', k * .9, ...Array.from({length: n * 12 + 1}, (_, i) => pt(Math.min(.9999, i / n / 12))));
+  for (let i = 0; i < n * 7; i++) { const [x, y] = pt((i + .5) / n / 7), c = LUZ[i % 5]; if (on > .1) halo(x, y + 3, 11, c, .4 * on * (.6 + .4 * Math.sin(t * 5 + i * 2))); disc(rgb(c, .32 + on * (.6 + .4 * Math.sin(t * 5 + i * 2))), x, y + 3.4, 2.3); }
+  // ventana con nieve (si cabe)
+  const wx = mx - 190 * Q; if (wx > 10) { const wy = my + 20 * Q, ww = 130 * Q, wh = 150 * Q; q.fillStyle = grad(0, wy, 0, wy + wh, [0, 'rgb(14,22,48)'], [1, 'rgb(34,48,86)']); q.fillRect(wx, wy, ww, wh); disc('rgb(240,226,170)', wx + ww * .72, wy + wh * .25, 11 * Q);
+    for (let i = 0; i < 46; i++) { q.fillStyle = 'rgb(220,232,255)'; q.fillRect(wx + hash(i) * ww, wy + (hash(i + 3) * wh + t * (10 + 14 * hash(i + 6))) % wh, k, k * 1.4); }
+    for (const [a, b, c, d] of [[0, 0, ww, 0], [0, wh, ww, wh], [0, 0, 0, wh], [ww, 0, ww, wh], [ww / 2, 0, ww / 2, wh], [0, wh / 2, ww, wh / 2]]) line('rgb(150,104,72)', 3 * Q, [wx + a, wy + b], [wx + c, wy + d]); line('rgb(236,244,255)', 5 * Q, [wx - 4 * Q, wy + wh - 3 * Q], [wx + ww + 4 * Q, wy + wh - 3 * Q]); }
+  const sx = mx + mon.w + 50 * Q; if (sx + 140 * Q < W) for (const [j, yy] of [[0, my + 70 * Q], [1, my + 150 * Q]]) { line('rgb(150,104,72)', 3 * Q, [sx, yy], [sx + 140 * Q, yy]); for (let i = 0; i < 9; i++) { const h = (26 + 18 * hash(i + j * 9)) * Q; q.fillStyle = rgb(LUZ[(i * 3 + j) % 5], .5); q.fillRect(sx + (8 + i * 11) * Q, yy - h, 8 * Q, h); } }
+  // escritorio
+  q.fillStyle = grad(0, D, 0, D + 96 * Q, [0, 'rgb(150,96,60)'], [.8, 'rgb(84,50,36)'], [1, 'rgb(48,30,26)']); q.fillRect(0, D, W, 96 * Q); line('rgb(214,150,98)', k, [0, D], [W, D]); line('rgb(190,126,80)', k, [0, D + 96 * Q], [W, D + 96 * Q]);
+  for (let i = 0; i < 26; i++) { const y = D + 6 * Q + hash(i) * 82 * Q, x = hash(i + 4) * W; q.fillStyle = 'rgba(60,34,24,.6)'; q.fillRect(x, y, 40 * Q, k); }
+  // reflejo de la pantalla en la mesa
+  q.save(); q.translate(W / 2, D + 30 * Q); q.scale(1, .22); halo(0, 0, mon.w * .52, on > .5 ? [255, 214, 150] : [90, 170, 255], .5); q.restore();
+  // monitor
+  tube([112, 118, 140], 13 * Q, [W / 2, my + mon.h], [W / 2, D + 8 * Q]); q.fillStyle = 'rgb(120,126,150)'; q.beginPath(); q.ellipse(W / 2, D + 12 * Q, 46 * Q, 8 * Q, 0, 0, TAU); q.fill();
+  const b = 7 * Q; q.fillStyle = 'rgb(56,60,78)'; q.beginPath(); q.roundRect(mx - 2, my - 2, mon.w + 4, mon.h + 4, 7 * Q); q.roundRect(mx + b, my + b, mon.w - 2 * b, mon.h - 2 * b, 2); q.fill('evenodd');
+  q.strokeStyle = 'rgb(140,148,180)'; q.lineWidth = k; q.beginPath(); q.roundRect(mx - 2, my - 2, mon.w + 4, mon.h + 4, 7 * Q); q.stroke(); disc(on > .5 ? 'rgb(90,255,140)' : 'rgb(90,180,255)', mx + mon.w - 14 * Q, my + mon.h - 2.6 * Q, 1.6);
+  // paisaje dentro de la pantalla
+  if (on > 0) { q.save(); q.beginPath(); q.rect(mx + b, my + b, mon.w - 2 * b, mon.h - 2 * b); q.clip(); const g0 = my + mon.h - b, up = (1 - on) * 60 * Q; q.fillStyle = grad(0, g0 - 20 * Q, 0, g0, [0, 'rgb(214,228,250)'], [1, 'rgb(110,136,184)']); q.beginPath(); q.moveTo(mx, H); for (let i = 0; i <= 40; i++) q.lineTo(mx + mon.w * i / 40, g0 - (11 + 4 * Math.sin(i / 5)) * Q + up); q.lineTo(mx + mon.w, H); q.fill();
+    for (const [u, h, l] of [[.1, 44, 1], [.24, 32, -1], [.38, 26, -1], [.63, 27, -1], [.76, 34, -1], [.9, 46, 1]]) pine(mx + mon.w * u, g0 - 9 * Q + up, h * Q, .9, l > 0 ? on : -1, t); q.restore(); }
+  // teclado con luces
+  const kx = W / 2 - 104 * Q, ky = D + 8 * Q; q.fillStyle = 'rgb(38,40,54)'; q.beginPath(); q.roundRect(kx, ky, 208 * Q, 34 * Q, 4 * Q); q.fill(); q.strokeStyle = 'rgb(130,136,166)'; q.lineWidth = k; q.stroke();
+  const busy = (t > .5 && t < FIN) || (t > CMD && t < ENTER); for (let j = 0; j < 4; j++) for (let i = 0; i < 19; i++) { const hit = busy && hash(i * 7 + j * 31 + Math.floor(t * 11)) > .94, c = LUZ[Math.floor(i / 4 + t * 1.5) % 5]; q.fillStyle = hit ? '#fff' : rgb(c, .62); q.fillRect(kx + (5 + i * 10.5) * Q, ky + (4 + j * 7.4) * Q, 8 * Q, 5 * Q); }
+  // piso
+  const fl = my + mon.h + 5 * Q + 398 * Q; line('rgb(86,70,84)', k, [0, fl], [W, fl]); for (const x of [.06, .94]) tube([120, 78, 52], 9 * Q, [W * x, D + 98 * Q], [W * x, fl]);
+  // taza con vapor
+  const cx = mx + 26 * Q, cy = D + 40 * Q; q.strokeStyle = 'rgb(240,240,250)'; q.lineWidth = 3 * Q; q.beginPath(); q.arc(cx - 12 * Q, cy - 13 * Q, 6 * Q, 0, TAU); q.stroke(); q.fillStyle = grad(cx - 11 * Q, 0, cx + 11 * Q, 0, [0, 'rgb(150,24,36)'], [1, 'rgb(246,70,76)']); q.fillRect(cx - 11 * Q, cy - 25 * Q, 22 * Q, 25 * Q); line('rgb(246,246,255)', 2.4 * Q, [cx - 10 * Q, cy - 17 * Q], [cx + 10 * Q, cy - 17 * Q]);
+  for (let i = 0; i < 34; i++) { const a = (hash(i) + t * .28) % 1; q.fillStyle = `rgba(210,220,240,${.7 * (1 - a)})`; q.fillRect(cx + Math.sin(a * 8 + t + i % 2 * 2) * 5 * Q * (.4 + a), cy - (27 + a * 34) * Q, k, k * 1.6); }
+  // nopalito navideño
+  const nx = mx + mon.w - 28 * Q, ny = D + 42 * Q; poly('rgb(196,100,60)', [nx - 12 * Q, ny - 15 * Q], [nx + 12 * Q, ny - 15 * Q], [nx + 9 * Q, ny], [nx - 9 * Q, ny]); for (const [a, bb, c, d] of [[0, -28, 8, 13], [-10, -42, 5.4, 8.6], [10, -44, 5.4, 8.6]]) { q.fillStyle = 'rgb(48,150,92)'; q.beginPath(); q.ellipse(nx + a * Q, ny + bb * Q, c * Q, d * Q, a * .04, 0, TAU); q.fill(); q.strokeStyle = 'rgb(120,226,150)'; q.lineWidth = k; q.stroke(); } disc('rgb(255,90,130)', nx - 12 * Q, ny - 52 * Q, 2.4 * Q); disc('rgb(255,90,130)', nx + 12 * Q, ny - 54 * Q, 2.4 * Q);
+}
+// ---- El programador, de espaldas ----
+function coder(t) {
+  const typing = (t > .5 && t < FIN) || (t > CMD && t < ENTER), win = ease((t - RUN - .35) / .4) * (1 - ease((t - RUN - 3.4) / .7)), j = typing ? 1 : 0, y0 = mon.y + mon.h + 5 * Q, k = cel() / Q;
+  q.save(); q.translate(W / 2, y0); q.scale(Q, Q);
+  const nod = Math.sin(t * 2.1) * .8 - win * 5, bob = Math.sin(t * 13) * j * .5 - win * 7, HOOD = [48, 60, 104];
+  // brazos: teclean o celebran
+  for (const s of [-1, 1]) { const tap = Math.sin(t * 17 + s) * 2.4 * j, sh = [s * 66, 102 + bob], el = [mix(s * 112, s * 116, win), mix(170 + tap * .5, 94, win)], ha = [mix(s * 50, s * 124, win), mix(73 + tap, 20 + Math.sin(t * 14) * 4, win)];
+    tube(HOOD, 30, sh, el); tube(HOOD, 24, el, [mix(el[0], ha[0], .86), mix(el[1], ha[1], .86)]); { disc('rgb(224,164,128)', ha[0], ha[1], mix(8.5, 10, win)); for (const f of [-5, -1.6, 1.8, 5]) line('rgb(236,180,146)', 2.3, [ha[0] + f, ha[1] - 3], [ha[0] + f * 1.15, ha[1] - 9 - (j ? 3 * Math.max(0, Math.sin(t * 19 + f * 3 + s)) : 0)]); line('rgb(170,112,86)', 1.4, [ha[0] - 5, ha[1] - 3], [ha[0] - 5, ha[1] + 5]); line('rgb(170,112,86)', 1.4, [ha[0] + 1, ha[1] - 4], [ha[0] + 1, ha[1] + 5]); } }
+  // torso
+  q.fillStyle = grad(-90, 0, 90, 0, [0, rgb(HOOD, .55)], [.5, rgb(HOOD, .95)], [1, rgb(HOOD, .6)]); q.beginPath(); q.moveTo(-26, 72 + bob); q.bezierCurveTo(-60, 78 + bob, -84, 86 + bob, -88, 124 + bob); q.bezierCurveTo(-84, 150, -66, 170, -64, 300); q.lineTo(64, 300); q.bezierCurveTo(66, 170, 84, 150, 88, 124 + bob); q.bezierCurveTo(84, 86 + bob, 60, 78 + bob, 26, 72 + bob); q.fill();
+  for (const [a, b, c, d] of [[-62, 132, -54, 210], [62, 132, 54, 210], [-30, 176, -34, 230], [36, 182, 32, 236]]) line(rgb(HOOD, .42), 1.4, [a, b + bob], [c, d]);
+  // cuello, capucha
+  tube([206, 148, 114], 25, [0, 48 + nod], [0, 78 + bob]); q.fillStyle = grad(0, 62, 0, 104, [0, rgb(HOOD, 1.25)], [1, rgb(HOOD, .6)]); q.beginPath(); q.moveTo(-34, 72 + bob); q.quadraticCurveTo(0, 62 + bob, 34, 72 + bob); q.quadraticCurveTo(30, 108 + bob, 0, 112 + bob); q.quadraticCurveTo(-30, 108 + bob, -34, 72 + bob); q.fill(); line(rgb(HOOD, .4), 1.6, [-26, 78 + bob], [0, 88 + bob], [26, 78 + bob]);
+  // </> en la espalda
+  const c = t > RUN ? rgb(LUZ[Math.floor(t * 2) % 5]) : 'rgb(110,214,255)'; line(c, 4, [-24, 126 + bob], [-38, 139 + bob], [-24, 152 + bob]); line(c, 4, [24, 126 + bob], [38, 139 + bob], [24, 152 + bob]); line(c, 4, [7, 122 + bob], [-7, 156 + bob]);
+  // cabeza: pelo y audífonos
+  q.save(); q.translate(0, nod); q.rotate(Math.sin(t * 1.1) * .03 + win * Math.sin(t * 10) * .07);
+  disc('rgb(206,148,114)', -31, 32, 5); disc('rgb(206,148,114)', 31, 32, 5);
+  q.fillStyle = (() => { const l = q.createRadialGradient(0, 8, 4, 0, 26, 40); l.addColorStop(0, 'rgb(112,74,52)'); l.addColorStop(1, 'rgb(48,30,26)'); return l; })(); q.beginPath(); q.moveTo(-30, 32); q.bezierCurveTo(-34, -8, 34, -8, 30, 32); q.bezierCurveTo(28, 52, 18, 60, 0, 60); q.bezierCurveTo(-18, 60, -28, 52, -30, 32); q.fill();
+  for (let i = 0; i < 26; i++) { const a = (i / 25 - .5) * 2.6, l = 24 + 12 * hash(i); line(`rgba(${i % 2 ? '176,122,84' : '30,18,18'},.75)`, 1, [Math.sin(a) * 6, 14 - Math.cos(a) * 5], [Math.sin(a) * l * .95, 24 + (i % 3) * 5 + Math.abs(a) * 4 + l * .25]); }
+  for (const x of [-12, 0, 11]) line('rgb(66,42,34)', 2.6, [x, 58], [x + 2, 63]);
+  q.strokeStyle = 'rgb(74,80,104)'; q.lineWidth = 5; q.beginPath(); q.arc(0, 28, 35, Math.PI + .1, TAU - .1); q.stroke(); q.strokeStyle = 'rgb(180,188,214)'; q.lineWidth = 1.4; q.beginPath(); q.arc(0, 28, 37, Math.PI + .1, TAU - .1); q.stroke();
+  for (const s of [-1, 1]) { q.fillStyle = 'rgb(58,62,84)'; q.beginPath(); q.roundRect(s * 36 - 7, 18, 14, 28, 6); q.fill(); line(c, 2.4, [s * 39, 24], [s * 39, 40]); } q.restore();
+  // silla
+  q.fillStyle = grad(-60, 0, 60, 0, [0, 'rgb(34,34,46)'], [.5, 'rgb(70,70,90)'], [1, 'rgb(34,34,46)']); q.beginPath(); q.roundRect(-57, 176, 114, 138, 24); q.fill(); q.strokeStyle = 'rgb(140,144,170)'; q.lineWidth = k * 1.1; q.stroke();
+  for (const x of [-40, 40]) line('rgb(216,44,58)', 7, [x, 198], [x * .94, 300]); for (let y = 206; y < 300; y += 13) line('rgba(20,20,30,.8)', 1.6, [-30, y], [30, y]);
+  // asiento, pistón y ruedas
+  q.fillStyle = grad(0, 306, 0, 330, [0, 'rgb(96,98,124)'], [1, 'rgb(34,34,46)']); q.beginPath(); q.roundRect(-74, 306, 148, 24, 11); q.fill(); q.strokeStyle = 'rgb(140,144,170)'; q.lineWidth = k; q.stroke();
+  for (const s of [-1, 1]) { tube([92, 94, 118], 6, [s * 70, 312], [s * 78, 262]); tube([92, 94, 118], 8, [s * 90, 258], [s * 72, 258]); }
+  tube([150, 154, 180], 9, [0, 330], [0, 366]); for (const [a, b] of [[-62, 384], [62, 384], [-32, 392], [32, 392], [0, 394]]) { tube([112, 116, 142], 6, [0, 366], [a, b - 7]); disc('rgb(60,62,80)', a, b, 6); disc('rgb(150,156,184)', a, b, 2.4); }
+  q.restore();
+}
+// ---- Junta las capas y las convierte en caracteres ----
+function compose(t) {
+  const A = back.getImageData(0, 0, cols, rows).data, F = front.getImageData(0, 0, cols, rows).data, M = man.getImageData(0, 0, cols, rows).data, js = Math.round(shore * dpr / gh);
+  const tone = v => 255 * (1 - Math.exp(-v * 1.25));
+  for (let n = 0, m = js * cols; n < m; n++) {           // cielo + pueblo
+    const k = n * 4, a = A[k+3] / 255, p = n * 3;
+    for (let c = 0; c < 3; c++) sky[p+c] = tone(sky[p+c]) * (1 - a) + A[k+c] * a;
+  }
+  sky.fill(0, js * cols * 3);
+  // contraluz: el borde que da a la luz brilla, más con los fuegos
+  const party = t > RUN, lc = party ? [255, 206, 130] : [110, 196, 255], pw = party ? 1 : .8;
+  for (let j = 2, C = cols * 4; j < rows; j++) for (let i = 2; i < cols - 2; i++) {
+    const k = (j * cols + i) * 4, a = M[k+3] / 255; if (!a) continue;
+    const e = a > .6 ? clamp((M[k+3] - Math.min(M[k+3-C], M[k+3-2*C], M[k+11], M[k-5])) / 255) * pw * clamp(1.25 - j / rows * .9) : 0, o = F[k+3] / 255;
+    for (let c = 0; c < 3; c++) F[k+c] = mix(F[k+c], Math.min(255, M[k+c] + lc[c] * e), a); F[k+3] = 255 * (a + o * (1 - a));
+  }
+  // hueco negro alrededor del cartero para que resalte
+  for (let j = 1; j < rows - 1; j++) for (let i = 3; i < cols - 3; i++) if (M[(j * cols + i) * 4 + 3] > 90)
+    for (let y = -1; y < 2; y++) for (let x = -1; x < 2; x++) { const n = (j + y) * cols + i + x; if (M[n * 4 + 3] < 60 && j + y < js) {} }
+  px32.fill(0xff030202);
+  const gd = gimg.data, GW = glowC.width, acc = new Float32Array(GW * glowC.height * 3), rw = cv.width;
+  for (let j = 0, n = 0; j < rows; j++) for (let i = 0; i < cols; i++, n++) {
+    const k = n * 4, a = F[k+3] / 255, p = n * 3;
+    let r = sky[p] * (1 - a) + F[k] * a, gg = sky[p+1] * (1 - a) + F[k+1] * a, b = sky[p+2] * (1 - a) + F[k+2] * a;
+    const mx = Math.max(r, gg, b), l = mx / 255; if (l < .035) continue;
+    if (l > .5) { const z = ((j / 3 | 0) * GW + (i / 5 | 0)) * 3, w = (l - .5) * (a > .5 ? .25 : 1); acc[z] += r * w; acc[z+1] += gg * w; acc[z+2] += b * w; }
+    const c = clamp(Math.round((Math.pow(l, .72) + noise[n] * .8) * (LV - 1)), 1, LV - 1), f = (.3 + .75 * Math.min(1, l * 1.15)) / l, G = glyph[c]; r *= f; gg *= f; b *= f;
+    for (let y = 0, z = 0; y < gh; y++) { let o = (j * gh + y) * rw + i * gw; for (let x = 0; x < gw; x++, z++, o++) { const v = G[z]; if (v > .05) px32[o] = 0xff000000 | Math.max(12, Math.min(255, b * v)) << 16 | Math.max(5, Math.min(255, gg * v)) << 8 | Math.max(4, Math.min(255, r * v)); } }
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.putImageData(out, 0, 0);
+  for (let i = 0; i < GW * glowC.height; i++) { for (let c = 0; c < 3; c++) gd[i*4+c] = acc[i*3+c] / 5; gd[i*4+3] = 255; }
+  glow.putImageData(gimg, 0, 0);
+  g.globalCompositeOperation = 'lighter'; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.globalAlpha = .75; g.drawImage(glowC, 0, 0, cols * gw, rows * gh);
+}
+// ---- Lo que él escribe: texto nítido encima de la pantalla ----
+const TOK = /(\/\/.*)|("[^"]*"?)|\b(const|function|for|of|new)\b|([a-zA-Z]+)(?=\()|(\s+|[a-zA-Z]+|.)/g;
+function text(t) {
+  if (t > RUN + .25) return; const pad = 7 * Q, x = (mon.x + pad + 8) * dpr, w = mon.w - pad * 2 - 16, f = Math.min(15, w / 35 / .602), lh = f * 1.42, put = (s, a, y, c) => { g.fillStyle = c; g.fillText(s, a, y * dpr); return a + g.measureText(s).width; };
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = clamp(1 - (t - RUN) * 5); g.font = `500 ${f * dpr}px Menlo,Consolas,"DejaVu Sans Mono",monospace`; g.textBaseline = 'alphabetic';
+  const top = mon.y + pad, bot = mon.y + mon.h - pad, ty = bot - lh * 2.5, max = Math.floor((ty - top - lh * 1.2) / lh), n = Math.floor(clamp((t - .5) / (FIN - .5)) * CODE.length), L = CODE.slice(0, n).split('\n'), from = Math.max(0, L.length - max), cur = t % .9 < .55;
+  put('navidad.js', x, top + lh * .85, '#8088a4'); g.fillStyle = '#262a3a'; g.fillRect(x, (top + lh * 1.15) * dpr, w * dpr, dpr); g.fillRect(x, ty * dpr, w * dpr, dpr);
+  L.slice(from).forEach((l, i) => { const y = top + lh * (2.05 + i); let a = put(String(from + i + 1).padStart(2) + ' ', x, y, '#4a5068'); for (const m of l.matchAll(TOK)) a = put(m[0], a, y, m[1] ? '#6f9a78' : m[2] ? '#ffd479' : m[3] ? '#ff8fb8' : m[4] ? '#8fc4ff' : '#dfe3f4'); if (from + i === L.length - 1 && t < CMD && cur) put('▏', a, y, '#fff'); });
+  const c = COMANDO.slice(0, Math.floor(clamp((t - CMD) / (ENTER - CMD - .35)) * COMANDO.length)); let a = put('$ ', x, ty + lh * 1.05, '#7dffa8'); a = put(c, a, ty + lh * 1.05, '#ffffff'); if (t >= CMD && t < ENTER && cur) put('▏', a, ty + lh * 1.05, '#fff');
+  if (t > ENTER) { const p = clamp((t - ENTER) / (RUN - ENTER - .35)), b = Math.floor(p * 16); put(p < 1 ? '█'.repeat(b) + '░'.repeat(16 - b) + ' ' + Math.floor(p * 100) + '%' : '✓ listo, 0 errores', x, ty + lh * 2.1, '#7dffa8'); }
+  g.globalAlpha = 1;
+}
+const btn = $('again');
+function draw(t) {
+  sky.fill(0); screen(t);
+  start(back); start(front); room(t); start(man); coder(t);
+  compose(t); text(t);
+  $('clock').textContent = 't ' + t.toFixed(1).padStart(4, '0') + 's';
+  $('info').textContent = t < FIN ? 'programando' : t < ENTER ? 'cruzando los dedos' : t < RUN ? 'ejecutando' : '0 errores, feliz navidad';
+  btn.classList.toggle('on', !still && t > RUN + 4);
+}
+let t0 = performance.now();
+const now = () => still ? RUN + 8 : (performance.now() - t0) / 1000;
+let lastF = 0;
+function frame(n) { if (n - lastF > 28) { lastF = n; draw(now()); } requestAnimationFrame(frame); }
+btn.addEventListener('click', () => { t0 = performance.now(); });
+addEventListener('resize', () => { size(); draw(now()); });
+size();
+if (still) draw(now()); else requestAnimationFrame(frame);
+}
+</script></body></html>
