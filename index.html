@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jacaranda en ASCII</title>
+<meta name="claude:search" content="Animación 3D en vivo de una jacaranda hecha con caracteres de texto. El árbol crece desde las raíces, florece en morado y gira de noche con colibríes y flores que caen. Se gira con el dedo y se puede volver a hacer crecer. Arte ASCII, arte generativo.">
+<style>
+:root{color-scheme:dark;--bg:#0b0714;--ink:#efe6ff}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);overflow:hidden;font:16px/1.4 "Courier Prime",ui-monospace,Menlo,Consolas,monospace}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header{position:fixed;left:20px;top:18px;pointer-events:none}
+h1{margin:0;font-size:32px;line-height:1.05}
+p{margin:6px 0 0;color:#b9a6dc}
+button{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);min-height:46px;white-space:nowrap;padding:0 22px;border:1px solid #a77bf0;border-radius:4px;background:#1c1030;color:var(--ink);font:inherit;cursor:pointer}
+button:hover{background:#2d1a4c}
+button:focus-visible{outline:3px solid #5fe0d0;outline-offset:3px}
+</style></head><body>
+<canvas id="c" role="img" aria-label="Jacaranda en 3D hecha con caracteres, que crece, florece y gira"></canvas>
+<header><h1>Jacaranda</h1><p>Arrástrala para girarla</p></header>
+<button id="again">Hacerla crecer otra vez</button>
+<script>
+{
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+// Azar con semilla: el árbol sale igual en todos los teléfonos
+let seed = 20;
+const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const R = (a, b) => a + (b - a) * rnd();
+const norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const dir = () => { const u = R(-1, 1), a = R(0, 6.283), s = Math.sqrt(1 - u*u); return [s*Math.cos(a), u, s*Math.sin(a)]; };
+const base = d => { const a = norm(cross(d, Math.abs(d[1]) < .9 ? [0,1,0] : [1,0,0])); return [a, cross(d, a)]; };
+
+// Materiales: cada uno es un color
+const COL = [[214,146,92], [186,120,255], [226,182,255], [104,170,112], [70,232,214], [255,238,196], [150,140,190], [255,120,150]];
+const WOOD = 0, FLOWER = 1, PALE = 2, GRASS = 3, BIRD = 4, MOON = 5, STAR = 6, THROAT = 7;
+
+// Cada punto: posición, normal, material, momento en que nace
+const P = [];
+const add = (p, n, m, t) => P.push([p[0], p[1], p[2], n[0], n[1], n[2], m, t]);
+const tips = [];
+
+function limb(p, d, len, r0, r1, t0, dur) {
+  const [a, b] = base(d), n = Math.ceil(len * (r0 + r1) * 1500 + len * 70);
+  for (let i = 0; i < n; i++) {
+    const s = rnd(), w = R(0, 6.283), r = r0 + (r1 - r0) * s;
+    const nn = [0,1,2].map(k => a[k]*Math.cos(w) + b[k]*Math.sin(w));
+    add([0,1,2].map(k => p[k] + d[k]*len*s + nn[k]*r), nn, WOOD, t0 + dur * s);
+  }
+  return [0,1,2].map(k => p[k] + d[k]*len);
+}
+// Ramas: función recursiva, cada hija es más corta y delgada
+function grow(p, d, len, r, depth, t) {
+  const dur = .35 + len * .55, q = limb(p, d, len, r, r * .68, t, dur);
+  if (depth >= 3) tips.push([q, t + dur]);
+  if (depth === 5) return;
+  const kids = depth === 0 ? 4 : depth < 3 ? 3 : 2, [a, b] = base(d), f = R(0, 6.283);
+  for (let i = 0; i < kids; i++) {
+    const w = f + i * 6.283 / kids + R(-.3, .3), o = depth === 0 ? R(.7, .95) : R(.45, .75);
+    const v = [0,1,2].map(k => d[k] + o * (a[k]*Math.cos(w) + b[k]*Math.sin(w)));
+    v[1] = v[1] * .82 + .1;
+    grow(q, norm(v), len * R(.66, .8), r * .62, depth + 1, t + dur * .9);
+  }
+}
+for (let i = 0; i < 7; i++) {                       // raíces
+  const w = i * .9 + R(-.2, .2);
+  limb([0, .16, 0], norm([Math.cos(w), -.14, Math.sin(w)]), R(.7, 1.1), .13, .03, 0, 1.2);
+}
+grow([0, 0, 0], norm([.08, 1, .03]), 1.55, .23, 0, .9);
+
+const last = Math.max(...tips.map(t => t[1]));
+for (const [c, t] of tips) {                         // racimos de flores
+  const n = 62, s = R(.26, .42);
+  for (let i = 0; i < n; i++) {
+    const v = dir(), k = s * Math.cbrt(R(.25, 1));
+    const p = [c[0] + v[0]*k, c[1] + v[1]*k*.75, c[2] + v[2]*k];
+    const out = norm([v[0] + p[0]*.5, v[1] + (p[1] - 2.9)*.7, v[2] + p[2]*.5]);
+    add(p, out, rnd() < .2 ? PALE : FLOWER, t + .5 + R(0, 3));
+  }
+}
+const full = last + 3.5;
+for (let i = 0; i < 5200; i++) {                     // pasto y alfombra de flores
+  const r = 2.9 * Math.sqrt(rnd()), w = R(0, 6.283), y = -.03 + .05 * Math.sin(r * 3 + w * 2);
+  const fallen = rnd() < .62 * (1 - r / 3.4);
+  add([r*Math.cos(w), y, r*Math.sin(w)], [0, R(.25, .8), 0], fallen ? FLOWER : GRASS, fallen ? full + R(-1, 9) : r * .5);
+}
+const pts = new Float32Array(P.flat()), N = P.length;
+const petals = Array.from({length: 110}, () => ({ r: 2.5*Math.sqrt(rnd()), w: R(0, 6.283), v: R(.35, .7), o: R(0, 9), s: R(1, 3) }));
+const stars = Array.from({length: 90}, () => [rnd(), rnd() * .8, R(0, 6.283)]);
+
+// Rejilla de caracteres; los glifos se dibujan una sola vez en un atlas
+const CH = " .:-=+*o#%@", LV = CH.length;
+let W, H, cw, ch, cols, rows, zb, mat, lum, atlas, dpr, gw, gh;
+function size() {
+  dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+  gw = Math.round(Math.max(3.7, Math.min(8, W / 110)) * dpr); gh = Math.round(gw * 1.6);
+  cw = gw / dpr; ch = gh / dpr;
+  cv.width = W * dpr; cv.height = H * dpr;
+  cols = Math.ceil(W / cw); rows = Math.ceil(H / ch);
+  zb = new Float32Array(cols * rows); mat = new Uint8Array(cols * rows); lum = new Float32Array(cols * rows);
+  atlas = document.createElement('canvas'); atlas.width = gw * LV; atlas.height = gh * COL.length;
+  const a = atlas.getContext('2d'); a.font = `bold ${gh * .98}px Menlo,Consolas,"DejaVu Sans Mono",monospace`; a.textAlign = 'center'; a.textBaseline = 'middle';
+  COL.forEach((c, m) => { for (let i = 1; i < LV; i++) { const k = .3 + .7 * i / (LV - 1); a.fillStyle = `rgb(${c.map(x => x * k | 0)})`; a.fillText(CH[i], (i + .5) * gw, (m + .5) * gh); } });
+}
+let ang = .4, vel = 0, drag = null, ca, sa, scale, cx, cy;
+const tilt = .2, ct = Math.cos(tilt), st = Math.sin(tilt);
+function plot(x, y, z, m, l) {                       // gira, proyecta y guarda el punto más cercano
+  const X = x*ca + z*sa, Z = -x*sa + z*ca, Y = y - 2.1, y2 = Y*ct - Z*st, z2 = Y*st + Z*ct;
+  const k = scale * 11 / (11 - z2), i = (cx + X*k) / cw | 0, j = (cy - y2*k) / ch | 0;
+  if (i < 0 || j < 0 || i >= cols || j >= rows) return;
+  const n = j*cols + i; if (z2 > zb[n]) { zb[n] = z2; mat[n] = m; lum[n] = l; }
+}
+function bird(k, t) {                                // colibrí: cuerpo, pico, cola y alas
+  const s = k % 2 ? -1 : 1, a = s * t * (.55 + k*.09) + k * 2.1, r = 2.75 + .25*Math.sin(t*.9 + k), y = 1.5 + k*.85 + .22*Math.sin(t*1.7 + k*2);
+  const o = [r*Math.cos(a), y, r*Math.sin(a)], f = [-Math.sin(a)*s, 0, Math.cos(a)*s], q = [Math.cos(a), 0, Math.sin(a)], flap = Math.sin(t*26 + k);
+  const put = (u, v, w, m, l) => plot(o[0] + f[0]*u + q[0]*w, o[1] + v, o[2] + f[2]*u + q[2]*w, m, l);
+  for (let i = 0; i <= 24; i++) {
+    const u = i / 24, e = Math.sin(u * 3.14) * .085;
+    for (const v of [-1, 0, 1]) { put(-.2 + u*.42, e*v + u*.1, 0, u > .6 && v < 1 ? THROAT : BIRD, 1); put(-.2 + u*.42, u*.1, e*v, BIRD, .9); }
+    put(.22 + u*.2, .1, 0, PALE, .7); put(-.2 - u*.2, -u*.1, 0, BIRD, .6);
+    for (const w of [-1, 1]) for (const d of [0, .06]) put(-u*.1 + d, .08 + u*.3*flap, w*u*.34, BIRD, .75);
+  }
+}
+function draw(t) {
+  zb.fill(-99); lum.fill(0);
+  ca = Math.cos(ang); sa = Math.sin(ang);
+  scale = Math.min(W / 7.3, H / 7.2); cx = W / 2; cy = H * .52;
+  for (const [x, y, f] of stars) { const n = (y*rows | 0)*cols + (x*cols | 0); mat[n] = STAR; lum[n] = .22 + .16*Math.sin(t*1.5 + f); }
+  const mr = Math.min(W, H) * .075, mx = W - mr*2, my = Math.max(mr*2, H*.13);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const x = ((i + .5)*cw - mx) / mr, y = ((j + .5)*ch - my) / mr, d = x*x + y*y;
+    if (d < 1) { mat[j*cols + i] = MOON; lum[j*cols + i] = .95 - .4*d - (Math.hypot(x + .3, y - .2) < .28 ? .25 : 0); }
+  }
+  for (let i = 0; i < N; i++) {
+    const k = i*8, age = t - pts[k+7]; if (age < 0) continue;
+    const m = pts[k+6], nx = pts[k+3]*ca + pts[k+5]*sa, nz = -pts[k+3]*sa + pts[k+5]*ca;
+    let l = .28 + .72*Math.max(0, nx*.5 + pts[k+4]*.62 + nz*.6);
+    if (m === GRASS) l *= .5;
+    if (age < .4) l = Math.min(1, l + .5*(1 - age/.4));        // brilla al nacer
+    const sway = m === FLOWER || m === PALE ? .025*Math.sin(t*1.3 + pts[k]*2)*(pts[k+1] > .3) : 0;
+    plot(pts[k] + sway, pts[k+1], pts[k+2], m, l);
+  }
+  if (t > full - 2) for (const p of petals) {        // flores que caen
+    const q = (t - full + 2)*p.v - p.o*.4; if (q < 0) continue;
+    const y = 3 - q % 3, w = p.w + Math.sin(y*p.s)*.25;
+    plot(p.r*Math.cos(w), y, p.r*Math.sin(w), PALE, .75);
+  }
+  if (t > full - 4) for (let k = 0; k < 3; k++) if (t > full - 4 + k*1.2) bird(k, t);
+  g.fillStyle = '#0b0714'; g.fillRect(0, 0, cv.width, cv.height);
+  for (let j = 0, n = 0; j < rows; j++) for (let i = 0; i < cols; i++, n++) {
+    const l = lum[n]; if (l <= 0) continue;
+    const c = Math.max(1, Math.min(LV - 1, Math.round(l * (LV - 1))));
+    g.drawImage(atlas, c*gw, mat[n]*gh, gw, gh, i*gw, j*gh, gw, gh);
+  }
+}
+let t0 = performance.now(), prev = t0;
+const now = () => still ? full + 12 : (performance.now() - t0) / 1000;
+function frame(n) {
+  const dt = Math.min(.05, (n - prev) / 1000); prev = n;
+  if (!drag) { ang += (.35 + vel) * dt; vel *= Math.exp(-2*dt); }
+  draw(now()); requestAnimationFrame(frame);
+}
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, t: e.timeStamp }; vel = 0; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!drag) return; const d = (e.clientX - drag.x) * .009, s = Math.max(.008, (e.timeStamp - drag.t) / 1000); ang += d; vel = Math.max(-6, Math.min(6, d / s)); drag = { x: e.clientX, t: e.timeStamp }; if (still) draw(now()); });
+for (const e of ['pointerup', 'pointercancel']) cv.addEventListener(e, () => drag = null);
+document.getElementById('again').addEventListener('click', () => { t0 = performance.now(); });
+if (still) document.getElementById('again').hidden = true;
+addEventListener('resize', () => { size(); draw(now()); });
+size();
+if (still) draw(now()); else requestAnimationFrame(frame);
+}
+</script></body></html>
